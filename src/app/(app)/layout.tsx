@@ -1,6 +1,6 @@
 "use client";
 
-import { Calculator, Ellipsis, House, Package, ScanBarcode } from "lucide-react";
+import { Calculator, Ellipsis, House, Printer, ScanBarcode } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -64,11 +64,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
 const TABS = [
   { href: "/", label: "홈", icon: House, match: (p: string) => p === "/" },
-  { href: "/products", label: "상품", icon: Package, match: (p: string) => p.startsWith("/products") },
+  // 인쇄(라벨·바코드·노트북 인쇄) — 상품은 홈 빠른 버튼·더보기에서 (2026-11-28 사용자 요청)
+  { href: "/labels", label: "인쇄", icon: Printer, match: (p: string) => p.startsWith("/labels") || p.startsWith("/print-station") },
   { href: "/scan", label: "스캔", icon: ScanBarcode, match: (p: string) => p.startsWith("/scan") },
   // 정산(A·B·꽃다발) — 발주는 홈 빠른 버튼·더보기에서 (2026-11-17 사용자 요청)
   { href: "/sales/settle", label: "정산", icon: Calculator, match: (p: string) => p.startsWith("/sales/settle") },
-  { href: "/more", label: "더보기", icon: Ellipsis, match: (p: string) => !["/", "/products", "/scan", "/sales/settle"].some((x) => (x === "/" ? p === "/" : p.startsWith(x))) },
+  { href: "/more", label: "더보기", icon: Ellipsis, match: (p: string) => !["/", "/labels", "/print-station", "/scan", "/sales/settle"].some((x) => (x === "/" ? p === "/" : p.startsWith(x))) },
 ];
 
 function BottomNav() {

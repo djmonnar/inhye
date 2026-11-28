@@ -10,6 +10,7 @@ import {
   Flower2,
   History,
   LogOut,
+  Package,
   Printer,
   RefreshCw,
   Smartphone,
@@ -38,12 +39,12 @@ export default function MorePage() {
   const [reset, setReset] = useState<null | "sample" | "empty">(null);
 
   const items = [
+    { href: "/products", icon: Package, label: "상품", desc: "상품 목록 · 검색 · 재고 · 구매처" },
     { href: "/orders", icon: Flower2, label: "주문 · 주문 비서", desc: "꽃다발 예약 주문을 채팅으로 등록, 카톡 알림" },
     { href: "/sales", icon: BarChart3, label: "매출 · 빅솔론 연동", desc: "키오스크 판매를 받아 재고 자동 차감" },
     { href: "/reorder", icon: ClipboardList, label: "발주", desc: "품절 · 품절 임박을 거래처별로, 주문 목록 복사" },
     { href: "/report", icon: Sparkles, label: "AI 가게 리포트", desc: "기간 정리, 발주 추천, 이번 주 할 일, 신상 소개 글" },
     { href: "/excel", icon: FileSpreadsheet, label: "엑셀 · 빅솔론 대량등록", desc: "빅솔론 대량작업 엑셀 내보내기/가져오기, 백업" },
-    { href: "/labels", icon: Printer, label: "바코드 라벨 · 가격표 인쇄", desc: "바코드 없는 상품에 붙일 라벨 만들기" },
     { href: "/print-station", icon: Printer, label: "인쇄 스테이션 (노트북)", desc: "폰에서 보낸 라벨을 노트북이 자동으로 인쇄" },
     { href: "/suppliers", icon: Store, label: "구매처 관리", desc: "소품 산 곳 모아보기 · 거래처별 가격" },
     { href: "/kakao-bot", icon: Bot, label: "카카오 챗봇", desc: "카톡으로 거래처 · 발주 · 재고 · 매출 보기" },

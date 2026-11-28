@@ -97,6 +97,7 @@ function ProductsList() {
   return (
     <div>
       <PageHeader
+        back
         title="상품"
         sub={products ? `${filtered.length} / ${products.length}개` : undefined}
         right={

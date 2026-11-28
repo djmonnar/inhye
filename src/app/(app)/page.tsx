@@ -6,10 +6,10 @@ import {
   FileSpreadsheet,
   Flower2,
   MessageCircle,
+  Package,
   PackagePlus,
   Plus,
   Printer,
-  ScanBarcode,
   Sparkles,
   TriangleAlert,
 } from "lucide-react";
@@ -110,7 +110,7 @@ export default function HomePage() {
       <section className="grid grid-cols-4 gap-2">
         {[
           { href: "/products/new", label: "상품 등록", icon: Plus, tone: "bg-berry-100 text-berry-600" },
-          { href: "/scan", label: "스캔", icon: ScanBarcode, tone: "bg-soda-100 text-soda-700" },
+          { href: "/products", label: "상품", icon: Package, tone: "bg-soda-100 text-soda-700" },
           { href: "/reorder", label: "발주", icon: PackagePlus, tone: "bg-butter-100 text-butter-700" },
           { href: "/excel", label: "빅솔론", icon: FileSpreadsheet, tone: "bg-matcha-100 text-matcha-700" },
         ].map((a) => (

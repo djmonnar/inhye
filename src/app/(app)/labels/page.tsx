@@ -217,7 +217,7 @@ function LabelsInner() {
 
   return (
     <div>
-      <PageHeader back title="라벨 · 가격표 인쇄" sub={total ? `라벨 ${total}장` : undefined} />
+      <PageHeader title="라벨 · 가격표 인쇄" sub={total ? `라벨 ${total}장` : undefined} />
       <div className="space-y-4">
         <section className="card space-y-3 p-4">
           <div>
