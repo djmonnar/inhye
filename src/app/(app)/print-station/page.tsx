@@ -456,7 +456,7 @@ export default function PrintStationPage() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">{p ? p.name || `바코드 ${p.barcode}` : "상품 불러오는 중"}</p>
                       <p className="text-xs text-ink-soft">
-                        {j.style === "price" ? "가격표" : "라벨"} × {j.copies} · {j.requested_by_name || "누군가"} · {relTime(j.created_at)}
+                        {j.style === "price" ? "이름+가격" : "라벨"} × {j.copies} · {j.requested_by_name || "누군가"} · {relTime(j.created_at)}
                       </p>
                     </div>
                     {j.status === "printing" ? (

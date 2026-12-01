@@ -240,7 +240,7 @@ function LabelsInner() {
             onChange={setStyle}
             options={[
               { value: "label", label: "🏷️ 바코드 라벨" },
-              { value: "price", label: "💰 가격표" },
+              { value: "price", label: "💰 이름+가격만" },
             ]}
           />
           {method === "send" ? (

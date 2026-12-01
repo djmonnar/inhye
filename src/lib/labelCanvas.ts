@@ -40,6 +40,43 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, size: number, maxW
 /** 바코드 양옆에 남길 빈 공간(모듈 수, 한쪽) — 라벨 가장자리까지 포함 */
 const QUIET_MODULES = 5;
 
+/**
+ * 글자를 maxWidth 안에 최대 maxLines 줄로 나눠요 — 띄어쓰기에서 먼저, 너무 긴 낱말은 글자 단위로.
+ * 넘치면 마지막 줄 끝을 …로 (fits = false).
+ */
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): { lines: string[]; fits: boolean } {
+  const fit = (t: string) => ctx.measureText(t).width <= maxWidth;
+  const lines: string[] = [];
+  let cur = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const joined = cur ? `${cur} ${word}` : word;
+    if (fit(joined)) {
+      cur = joined;
+      continue;
+    }
+    if (cur) lines.push(cur);
+    cur = "";
+    if (fit(word)) {
+      cur = word;
+      continue;
+    }
+    for (const ch of Array.from(word)) {
+      if (fit(cur + ch)) cur += ch;
+      else {
+        if (cur) lines.push(cur);
+        cur = ch;
+      }
+    }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length <= maxLines) return { lines, fits: true };
+  const kept = lines.slice(0, maxLines);
+  let last = `${kept[maxLines - 1]} ${lines.slice(maxLines).join(" ")}`;
+  while (last.length > 1 && !fit(`${last}…`)) last = last.slice(0, -1);
+  kept[maxLines - 1] = `${last.trimEnd()}…`;
+  return { lines: kept, fits: false };
+}
+
 function barcodeCanvas(value: string, maxWidth: number, barHeight: number, digits: number | null): HTMLCanvasElement | null {
   const format = barcodeFormat(value);
   const draw = (moduleWidth: number, height: number, withDigits: boolean) => {
@@ -91,11 +128,6 @@ export async function renderLabelCanvas(
   const showName = show.name && p.name.trim() !== "";
   const showPrice = show.price && p.sale_price > 0;
 
-  const nameSize = Math.max(16, Math.round(H * (style === "price" ? 0.12 : 0.1)));
-  const priceSize = Math.max(18, Math.round(H * (style === "price" ? 0.3 : 0.13)));
-  await ensureFont(nameSize, p.name);
-  await ensureFont(priceSize, `${price}0123456789`);
-
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -112,26 +144,39 @@ export async function renderLabelCanvas(
   let top = pad;
   let bottom = H - pad;
 
-  if (style === "price") {
-    if (showName) {
-      const f = fitText(ctx, p.name, nameSize, inner);
-      ctx.font = `700 ${f.size}px ${FONT}`;
-      ctx.fillText(f.text, W / 2, top + f.size * 0.92);
-      top += Math.round(f.size * 1.2);
-    }
-    const barH = show.barcode && p.barcode ? Math.round(H * 0.16) : 0;
-    if (barH) {
-      const bc = barcodeCanvas(p.barcode as string, W, barH, null);
-      if (bc) {
-        ctx.drawImage(bc, Math.round((W - bc.width) / 2), bottom - bc.height);
-        bottom -= bc.height + Math.round(DOTS_PER_MM * 0.8);
+  // 이름+가격만 (‘가격표’, 2026-12-01 사장님 요청): 바코드 없이 이름(두 줄까지)과 가격을 크게, 가운데에.
+  //   바코드 라벨인데 바코드를 끄거나 번호가 없을 때도 이 모양이에요.
+  if (style === "price" || !show.barcode || !p.barcode) {
+    const name = showName ? p.name.trim() : "";
+    const nameMax = Math.max(16, Math.round(H * (showPrice ? 0.2 : 0.26)));
+    const nameMin = Math.max(14, Math.round(H * 0.11));
+    const priceTarget = Math.max(18, Math.round(H * (name ? 0.32 : 0.45)));
+    await ensureFont(nameMax, name || "0");
+    await ensureFont(priceTarget, `${price}0123456789`);
+
+    let nameLines: string[] = [];
+    let ns = nameMax;
+    if (name) {
+      for (; ; ns -= 1) {
+        ctx.font = `700 ${ns}px ${FONT}`;
+        const r = wrapText(ctx, name, inner, 2);
+        nameLines = r.lines;
+        if (r.fits || ns <= nameMin) break;
       }
     }
-    if (showPrice) {
-      const f = fitText(ctx, price, priceSize, inner);
-      ctx.font = `800 ${f.size}px ${FONT}`;
-      const mid = (top + bottom) / 2;
-      ctx.fillText(f.text, W / 2, mid + f.size * 0.36);
+    const pf = showPrice ? fitText(ctx, price, priceTarget, inner) : null;
+    const lineH = Math.round(ns * 1.18);
+    const gap = nameLines.length && pf ? Math.round(H * 0.04) : 0;
+    const total = nameLines.length * lineH + gap + (pf ? pf.size : 0);
+    let y = Math.max(pad, Math.round((H - total) / 2));
+    ctx.font = `700 ${ns}px ${FONT}`;
+    for (const line of nameLines) {
+      ctx.fillText(line, W / 2, y + ns * 0.92);
+      y += lineH;
+    }
+    if (pf) {
+      ctx.font = `800 ${pf.size}px ${FONT}`;
+      ctx.fillText(pf.text, W / 2, y + gap + pf.size * 0.86);
     }
     return canvas;
   }

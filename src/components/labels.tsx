@@ -147,14 +147,14 @@ export function usePrintSettings(sheetsAllowed: boolean) {
 
 export function LabelFace({ p, preset, show, style }: { p: Product; preset: Preset; show: LabelShow; style: LabelStyle }) {
   const small = preset.h < 30;
-  if (style === "price") {
+  // 이름+가격만 (가격표) — 바코드 없이 이름(두 줄까지)·가격을 크게. 바코드를 끄거나 번호가 없을 때도 (인쇄 그림과 같게)
+  if (style === "price" || !show.barcode || !p.barcode) {
+    const nameOn = show.name && p.name.trim() !== "";
+    const priceOn = show.price && p.sale_price > 0;
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center overflow-hidden px-[2mm] text-center text-black">
-        {show.name && p.name.trim() !== "" && <div className={`line-clamp-2 font-semibold leading-tight ${small ? "text-[7pt]" : "text-[9pt]"}`}>{p.name}</div>}
-        {show.price && p.sale_price > 0 && <div className={`font-cute leading-none ${small ? "text-[14pt]" : "text-[20pt]"}`}>{won(p.sale_price)}</div>}
-        {show.barcode && p.barcode && (
-          <BarcodeSvg value={p.barcode} height={small ? 14 : 20} width={1} fontSize={8} displayValue={false} className="mt-[0.5mm] max-h-[6mm] max-w-full" />
-        )}
+      <div className="flex h-full w-full flex-col items-center justify-center gap-[0.6mm] overflow-hidden px-[1.5mm] text-center text-black">
+        {nameOn && <div className={`line-clamp-2 font-bold leading-[1.15] ${small ? "text-[9pt]" : "text-[13pt]"}`}>{p.name}</div>}
+        {priceOn && <div className={`font-extrabold leading-none ${small ? "text-[14pt]" : "text-[21pt]"}`}>{won(p.sale_price)}</div>}
       </div>
     );
   }
@@ -164,14 +164,8 @@ export function LabelFace({ p, preset, show, style }: { p: Product; preset: Pres
   return (
     <div className="flex h-full w-full flex-col items-center justify-between overflow-hidden px-[1.5mm] py-[1mm] text-center text-black">
       {line && <div className={`line-clamp-1 w-full font-semibold leading-tight ${small ? "text-[8pt]" : "text-[11pt]"}`}>{line}</div>}
-      {show.barcode && p.barcode ? (
-        <>
-          <BarcodeSvg value={p.barcode} height={small ? 26 : 40} width={1.6} displayValue={false} className="min-h-0 w-[88%] flex-1" />
-          <div className={`font-semibold leading-none tracking-wide ${small ? "text-[8pt]" : "text-[10pt]"}`}>{p.barcode}</div>
-        </>
-      ) : show.barcode ? (
-        <div className="text-[6pt] text-gray-400">바코드 없음</div>
-      ) : null}
+      <BarcodeSvg value={p.barcode} height={small ? 26 : 40} width={1.6} displayValue={false} className="min-h-0 w-[88%] flex-1" />
+      <div className={`font-semibold leading-none tracking-wide ${small ? "text-[8pt]" : "text-[10pt]"}`}>{p.barcode}</div>
     </div>
   );
 }
