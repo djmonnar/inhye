@@ -55,6 +55,28 @@ function chime() {
   }
 }
 
+/** 이 화면이 실린 빌드 — 배포된 빌드와 다르면(새 버전) 비어 있을 때 새로고침해요 */
+const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
+const RELOADED_KEY = "popo.stationReloadedFor";
+/**
+ * 새 버전이 나왔으면 새로고침해요 (true = 새로고침 시작). 확인을 못 하면 그냥 지금 화면으로 계속.
+ * 같은 새 버전으로는 한 번만 — 새로고침해도 옛 화면이면 되풀이하지 않아요.
+ */
+async function reloadIfNewBuild(): Promise<boolean> {
+  if (BUILD_ID === "dev") return false;
+  try {
+    const r = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store" });
+    const { build } = (await r.json()) as { build?: string };
+    if (!build || build === "dev" || build === BUILD_ID) return false;
+    if (sessionStorage.getItem(RELOADED_KEY) === build) return false;
+    sessionStorage.setItem(RELOADED_KEY, build);
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 대기열 한 줄이 뽑을 것 — 상품, 또는 상품 없이 만든 바코드(v12) */
 function jobTarget(j: PrintJob, products: Map<string, Product>, issues: Map<string, Product>): Product | undefined {
   if (j.product_id) return products.get(j.product_id);
@@ -114,6 +136,20 @@ export default function PrintStationPage() {
     };
   }, [auto, station]);
 
+  // 며칠씩 켜 두는 화면이라, 5분마다(그리고 창을 앞으로 가져올 때) 새 버전이 나왔는지 보고 비어 있으면 새로고침해요
+  useEffect(() => {
+    const check = () => {
+      if (!busyRef.current) void reloadIfNewBuild();
+    };
+    const t = setInterval(check, 5 * 60_000);
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- per-device station prefs exist only after mount
     setStationId(readPref(STATION_KEY));
@@ -170,6 +206,8 @@ export default function PrintStationPage() {
     setBusy(true);
     let jobs: PrintJob[] = [];
     try {
+      // 새 버전이 나왔으면 뽑기 전에 새로고침해요 — 옛 화면이 옛 모양으로 뽑지 않게 (자동 인쇄는 켜진 채로 다시 떠요)
+      if (await reloadIfNewBuild()) return;
       jobs = await store().claimPrintJobs(station?.id);
       if (!jobs.length) return;
       const fresh = new Map((await store().listProducts()).map((p) => [p.id, p]));

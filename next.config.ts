@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
     return [{ source: "/kakao-guide", destination: "/kakao-guide.html" }];
   },
   env: {
+    // 이 빌드의 번호 — 오래 켜 두는 인쇄 스테이션이 새 버전이 나왔는지 알아채요 (/api/version과 비교)
+    NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || "dev",
     ...(supabaseUrl ? { NEXT_PUBLIC_SUPABASE_URL: supabaseUrl } : {}),
     ...(supabaseKey ? { NEXT_PUBLIC_SUPABASE_ANON_KEY: supabaseKey } : {}),
   },
