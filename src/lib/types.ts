@@ -74,6 +74,26 @@ export interface BarcodeIssue {
 }
 
 /** 바코드 만들기 — code를 주면 그 번호 하나, 없으면 다음 매장용 번호(200…)로 count개 */
+/** 라벨 글자 한 덩이(이름·가격)의 글꼴과 크기 — size는 pt, null이면 라벨 크기에 맞춰 자동 */
+export interface LabelTextDesign {
+  font: string;
+  size: number | null;
+}
+
+/** 라벨 모양 하나(바코드 라벨 / 이름+가격만)의 디자인 */
+export interface LabelStyleDesign {
+  name: LabelTextDesign;
+  price: LabelTextDesign;
+  /** 바코드 밑 번호 (바코드 라벨만) — 글꼴은 가격과 같아요 */
+  code: { size: number | null };
+}
+
+/** 가게 공통 라벨 디자인 (v14, app_settings.label_design) — 폰에서 정하면 노트북도 똑같이 뽑아요 */
+export interface LabelDesign {
+  label: LabelStyleDesign;
+  price: LabelStyleDesign;
+}
+
 export interface BarcodeIssueInput {
   name: string | null;
   price: number | null;

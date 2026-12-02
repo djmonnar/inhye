@@ -6,6 +6,7 @@ import { blobToDataUrl } from "../image";
 import { loginEmail, setRemember, supabase } from "../supabase";
 import type {
   BarcodeIssue,
+  LabelDesign,
   AiProductDraft,
   AiReport,
   AppUser,
@@ -358,6 +359,23 @@ export function createSupabaseStore(): DataStore {
       const { data, error } = await q;
       if (error) fail(error);
       return data as PrintJob[];
+    },
+
+    async getLabelDesign() {
+      const { data, error } = await sb.from("app_settings").select("label_design").eq("id", 1).maybeSingle();
+      if (error) {
+        // v14 전 DB(칸 없음)면 기본 디자인으로
+        if (["42703", "PGRST204", "PGRST205", "42P01"].includes(error.code)) return null;
+        fail(error);
+      }
+      return ((data as { label_design?: LabelDesign | null } | null)?.label_design ?? null) as LabelDesign | null;
+    },
+
+    async saveLabelDesign(design) {
+      const { data, error } = await sb.from("app_settings").update({ label_design: design }).eq("id", 1).select("id");
+      if (error) fail(error);
+      // RLS로 막히면 오류 없이 0줄이라 따로 알려요
+      if (!data?.length) throw new StoreError("라벨 디자인은 관리자만 바꿀 수 있어요.");
     },
 
     async hideBarcodeIssue(id) {

@@ -2,6 +2,7 @@ import { createStore, get, set } from "idb-keyval";
 import { setRemember, getRemember } from "../supabase";
 import type {
   BarcodeIssue,
+  LabelDesign,
   AppUser,
   Order,
   PriceInput,
@@ -447,6 +448,14 @@ export function createDemoStore(): DataStore {
 
     async deleteMember() {
       throw new StoreError("체험 모드에서는 사용할 수 없어요.");
+    },
+
+    async getLabelDesign() {
+      return load<LabelDesign | null>("labelDesign", null);
+    },
+
+    async saveLabelDesign(design) {
+      await save("labelDesign", design);
     },
 
     async hideBarcodeIssue(id) {

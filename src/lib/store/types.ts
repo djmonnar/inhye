@@ -1,6 +1,7 @@
 import type {
   BarcodeIssue,
   BarcodeIssueInput,
+  LabelDesign,
   AiProductDraft,
   AiReport,
   AppUser,
@@ -99,6 +100,10 @@ export interface DataStore {
   issueBarcodes(input: BarcodeIssueInput): Promise<BarcodeIssue[]>;
   /** 만든 바코드를 목록에서 지우기 (관리자, v13) — 숨기기만 해서 번호는 다시 나가지 않아요 */
   hideBarcodeIssue(id: string): Promise<void>;
+  /** 가게 공통 라벨 디자인 (글꼴·글자 크기, v14) — 저장한 적 없거나 v14 전 DB면 null */
+  getLabelDesign(): Promise<LabelDesign | null>;
+  /** 라벨 디자인 저장 (관리자만) */
+  saveLabelDesign(design: LabelDesign): Promise<void>;
   listPrintJobs(which: "pending" | "recent"): Promise<PrintJob[]>;
   /** stationId = 보낼 노트북 (없으면 아무 노트북이나) */
   addPrintJobs(items: PrintRequest[], requestedBy: string, stationId?: string | null): Promise<void>;

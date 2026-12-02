@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { won } from "@/lib/format";
 import { renderLabelCanvas, type LabelShow, type LabelStyle } from "@/lib/labelCanvas";
 import { buildTsplJob, canvasToMono } from "@/lib/tspl";
-import type { Product } from "@/lib/types";
+import type { LabelDesign, Product } from "@/lib/types";
 import { BarcodeSvg } from "./BarcodeSvg";
 import { Toggle } from "./ui";
 
@@ -188,12 +188,13 @@ export async function renderLabelImages(
   size: { w: number; h: number },
   show: LabelShow,
   nudge: Nudge = NO_NUDGE,
+  design?: LabelDesign,
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const it of items) {
     const k = labelKey(it.p, it.style);
     if (out[k]) continue;
-    const c = await renderLabelCanvas(it.p, size, show, it.style, nudge.x, nudge.y);
+    const c = await renderLabelCanvas(it.p, size, show, it.style, nudge.x, nudge.y, design);
     out[k] = c.toDataURL("image/png");
   }
   return out;
@@ -274,10 +275,11 @@ export async function buildUsbJobs(
   size: { w: number; h: number },
   show: LabelShow,
   usb: UsbSettings,
+  design?: LabelDesign,
 ): Promise<Uint8Array<ArrayBuffer>[]> {
   const jobs: Uint8Array<ArrayBuffer>[] = [];
   for (const it of items) {
-    const canvas = await renderLabelCanvas(it.p, size, show, it.style, usb.offsetMm);
+    const canvas = await renderLabelCanvas(it.p, size, show, it.style, usb.offsetMm, 0, design);
     jobs.push(
       buildTsplJob({
         bitmap: canvasToMono(canvas),

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { BarcodeMaker, ISSUE_PREFIX, isIssueItem, issueAsProduct } from "@/components/BarcodeMaker";
+import { LabelDesigner, type DesignStatus } from "@/components/LabelDesigner";
 import { StationPicker, useSendStation } from "@/components/PrintStations";
 import { BrowserFitPanel, LabelFace, LabelPrintPortal, PresetPicker, buildUsbJobs, labelKey, printNow, readPref, renderLabelImages, usePrintSettings, UsbSettingsPanel, writePref } from "@/components/labels";
 import { useAuth, useToast } from "@/components/providers";
@@ -14,9 +15,11 @@ import { Loading, PageHeader, ProductThumb, Segmented } from "@/components/ui";
 import { IS_DEMO } from "@/lib/config";
 import { isWebBarcode, nextStoreBarcode, searchText } from "@/lib/format";
 import { renderLabelCanvas, renderTestCanvas, type LabelStyle } from "@/lib/labelCanvas";
-import { useBarcodeIssues, useProducts, useRefresh } from "@/lib/queries";
+import { DEFAULT_DESIGN } from "@/lib/labelDesign";
+import { useBarcodeIssues, useLabelDesign, useProducts, useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { buildTsplJob, canvasToMono, concatJobs } from "@/lib/tspl";
+import type { LabelDesign } from "@/lib/types";
 import { deviceLabel, getPrinter, sendToPrinter, usbAvailable } from "@/lib/usbPrinter";
 
 type Method = "print" | "usb" | "send";
@@ -49,6 +52,33 @@ function LabelsInner() {
   const [fixing, setFixing] = useState(false);
   const sendStation = useSendStation();
   const [testImage, setTestImage] = useState<string | null>(null);
+  // 가게 공통 라벨 디자인(글꼴·글자 크기, v14) — 고치는 동안은 여기 값으로 바로 그리고, 잠깐 뒤 저장해요
+  const { data: savedDesign } = useLabelDesign();
+  const [draft, setDraft] = useState<LabelDesign | null>(null);
+  const design = draft ?? savedDesign ?? DEFAULT_DESIGN;
+  const designKey = JSON.stringify(design);
+  const canEditDesign = user?.role === "admin";
+  const [designStatus, setDesignStatus] = useState<DesignStatus>("idle");
+
+  useEffect(() => {
+    if (!draft || !canEditDesign) return;
+    const t = setTimeout(() => {
+      store()
+        .saveLabelDesign(draft)
+        .then(() => refresh("label-design"))
+        .then(() => setDesignStatus("saved"))
+        .catch((e) => {
+          setDesignStatus("error");
+          toast(e instanceof Error ? e.message : "디자인을 저장하지 못했어요", "sad");
+        });
+    }, 700);
+    return () => clearTimeout(t);
+  }, [draft, canEditDesign, refresh, toast]);
+
+  function changeDesign(d: LabelDesign) {
+    setDraft(d);
+    setDesignStatus("saving");
+  }
 
   useEffect(() => {
     const hasUsb = usbAvailable();
@@ -85,14 +115,14 @@ function LabelsInner() {
   }, [products, q]);
   const previewKey = selected.map((p) => `${p.id}:${p.name}:${p.barcode}:${p.sale_price}`).join("|");
 
-  // USB 방식은 프린터로 보낼 그림을 그대로 미리 보여줘요.
+  // 미리보기는 어느 방법이든 프린터로 가는 그림 그대로 (글꼴·글자 크기 포함)
   useEffect(() => {
-    if (method !== "usb" || !selected.length) return;
+    if (!selected.length) return;
     let alive = true;
     (async () => {
       const out: Record<string, string> = {};
       for (const p of selected.slice(0, 8)) {
-        const c = await renderLabelCanvas(p, size, show, style, usb.offsetMm);
+        const c = await renderLabelCanvas(p, size, show, style, method === "usb" ? usb.offsetMm : 0, 0, design);
         out[p.id] = c.toDataURL("image/png");
       }
       if (alive) setPreviews(out);
@@ -101,7 +131,7 @@ function LabelsInner() {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [method, previewKey, size.w, size.h, show, style, usb.offsetMm]);
+  }, [method, previewKey, size.w, size.h, show, style, usb.offsetMm, designKey]);
 
   async function connect(): Promise<USBDevice | null> {
     try {
@@ -192,7 +222,7 @@ function LabelsInner() {
     }
   }
 
-  const imagesKey = `${previewKey}|${style}|${size.w}x${size.h}|${JSON.stringify(show)}|${nudge.x},${nudge.y}`;
+  const imagesKey = `${previewKey}|${style}|${size.w}x${size.h}|${JSON.stringify(show)}|${nudge.x},${nudge.y}|${designKey}`;
   const imagesReady = printImages.key === imagesKey;
 
   useEffect(() => {
@@ -204,6 +234,7 @@ function LabelsInner() {
       size,
       show,
       nudge,
+      design,
     ).then((images) => alive && setPrintImages({ key, images }));
     return () => {
       alive = false;
@@ -249,7 +280,7 @@ function LabelsInner() {
               <Link href="/print-station" className="font-semibold underline">
                 인쇄 스테이션
               </Link>
-              으로 보내요. 라벨 크기·표시 항목은 노트북 설정을 따라가요.
+              으로 보내요. 라벨 크기·표시 항목은 노트북 설정을, 글꼴·글자 크기는 가게 공통 디자인을 따라가요.
               {IS_DEMO && " (체험 모드에서는 같은 기기 안에서만 보여요)"}
             </p>
           ) : (
@@ -286,26 +317,38 @@ function LabelsInner() {
           </section>
         )}
 
+        {/* 글꼴·글자 크기 (가게 공통 디자인) */}
+        <LabelDesigner
+          style={style}
+          design={design}
+          onChange={changeDesign}
+          canEdit={canEditDesign}
+          status={designStatus}
+          sample={selected[0] ?? null}
+          size={size}
+          show={show}
+        />
+
         {/* 미리보기 */}
         {total > 0 && (
           <section className="card p-4">
             <p className="mb-2 font-cute">
-              미리보기 {method !== "send" && <span className="text-xs text-ink-soft">(프린터로 가는 그림 그대로)</span>}
+              미리보기 <span className="text-xs text-ink-soft">(프린터로 가는 그림 그대로)</span>
             </p>
             <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
               {selected.map((p) =>
-                (method === "usb" ? previews[p.id] : method === "print" && imagesReady ? printImages.images[labelKey(p, style)] : undefined) ? (
+                previews[p.id] ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     key={p.id}
-                    src={method === "usb" ? previews[p.id] : printImages.images[labelKey(p, style)]}
+                    src={previews[p.id]}
                     alt={`${p.name} 라벨`}
                     className="shrink-0 rounded-md border border-dashed border-ink-faint bg-white"
                     style={{ width: `${preset.w}mm`, height: `${preset.h}mm`, imageRendering: "pixelated" }}
                   />
                 ) : (
                   <div key={p.id} className="shrink-0 rounded-md border border-dashed border-ink-faint bg-white" style={{ width: `${preset.w}mm`, height: `${preset.h}mm` }}>
-                    {method !== "usb" && <LabelFace p={p} preset={preset} show={show} style={style} />}
+                    <LabelFace p={p} preset={preset} show={show} style={style} />
                   </div>
                 ),
               )}
@@ -321,7 +364,7 @@ function LabelsInner() {
                 className="btn-primary mt-3 w-full text-lg"
                 disabled={!usbOk || sending}
                 onClick={() =>
-                  void sendUsb(() => buildUsbJobs(selected.map((p) => ({ p, style, copies: copies[p.id] })), size, show, usb), total)
+                  void sendUsb(() => buildUsbJobs(selected.map((p) => ({ p, style, copies: copies[p.id] })), size, show, usb, design), total)
                 }
               >
                 <Usb size={20} /> {sending ? "보내는 중..." : `${total}장 바로 인쇄`}

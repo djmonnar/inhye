@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 13,
+    'version', 14,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -626,6 +626,9 @@ create policy "settings read" on public.app_settings for select to authenticated
 drop policy if exists "settings admin update" on public.app_settings;
 create policy "settings admin update" on public.app_settings for update to authenticated
   using (public.is_admin()) with check (public.is_admin());
+
+-- 라벨 디자인 (v14): 가게 공통 글꼴·글자 크기 — 폰에서 정하면 노트북 인쇄 스테이션도 똑같이 뽑아요 (바꾸기는 관리자)
+alter table public.app_settings add column if not exists label_design jsonb;
 
 -- ---------------------------------------------------------------------
 -- 8. 거래처별 가격 (스키마 v6)

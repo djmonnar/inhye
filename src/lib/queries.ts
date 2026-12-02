@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { normalizeDesign } from "./labelDesign";
 import { store } from "./store";
 import type { Product, Supplier } from "./types";
 
@@ -91,6 +92,7 @@ export function useRefresh() {
         | "logen"
         | "barcode-issues"
         | "print-stations"
+        | "label-design"
       )[]
     ) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }))),
     [qc],
@@ -108,6 +110,11 @@ export function usePrintStations() {
 }
 
 /** 상품 없이 만든 매장용 바코드 (v10) */
+/** 가게 공통 라벨 디자인 — 없으면 기본(프리텐다드·자동 크기) */
+export function useLabelDesign() {
+  return useQuery({ queryKey: ["label-design"], queryFn: async () => normalizeDesign(await store().getLabelDesign()), retry: false });
+}
+
 export function useBarcodeIssues() {
   return useQuery({ queryKey: ["barcode-issues"], queryFn: () => store().listBarcodeIssues(), retry: false });
 }

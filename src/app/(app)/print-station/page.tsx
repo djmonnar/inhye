@@ -26,6 +26,7 @@ import { APP_NAME, IS_DEMO } from "@/lib/config";
 import { relTime } from "@/lib/format";
 import { j } from "@/lib/josa";
 import { renderTestCanvas } from "@/lib/labelCanvas";
+import { normalizeDesign } from "@/lib/labelDesign";
 import { useBarcodeIssues, usePrintJobs, usePrintStations, useProducts, useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { buildTsplJob, canvasToMono, concatJobs } from "@/lib/tspl";
@@ -220,6 +221,8 @@ export default function PrintStationPage() {
       const gone = jobs.filter((j) => !target(j)).map((j) => j.id);
       if (gone.length) await store().finishPrintJobs(gone, false, "상품이 삭제됐어요");
       if (!ready.length) return;
+      // 가게 공통 라벨 디자인(글꼴·글자 크기) — 폰 미리보기와 똑같이 뽑게 뽑을 때마다 새로 읽어요
+      const design = normalizeDesign(await store().getLabelDesign().catch(() => null));
 
       if (engine === "usb") {
         const dev = device ?? (await getPrinter(false));
@@ -229,12 +232,13 @@ export default function PrintStationPage() {
           { w: preset.w, h: preset.h },
           show,
           usb,
+          design,
         );
         await sendToPrinter(dev, concatJobs(data));
       } else {
         const items = ready.flatMap((j) => Array.from({ length: j.copies }, () => ({ p: target(j)!, style: j.style })));
         // 라벨을 프린터 해상도 그림으로 먼저 그려서 꽉 채워 인쇄해요
-        const images = await renderLabelImages(items, { w: preset.w, h: preset.h }, show, nudge);
+        const images = await renderLabelImages(items, { w: preset.w, h: preset.h }, show, nudge, design);
         flushSync(() => {
           setBatchImages(images);
           setBatch(items);

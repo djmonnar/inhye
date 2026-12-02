@@ -1,7 +1,8 @@
 import JsBarcode from "jsbarcode";
 import { barcodeFormat } from "@/components/BarcodeSvg";
 import { won } from "./format";
-import type { Product } from "./types";
+import { DEFAULT_DESIGN, fontById, fontCss, loadFontCss, type LabelFont } from "./labelDesign";
+import type { LabelDesign, Product } from "./types";
 
 /** 203dpi 라벨 프린터 = 1mm에 8점 */
 export const DOTS_PER_MM = 8;
@@ -15,26 +16,51 @@ export interface LabelShow {
 
 const FONT = '"Pretendard Variable", Pretendard, sans-serif';
 
-async function ensureFont(sizePx: number, text: string) {
+/** pt(글자 크기) → 프린터 점 (203dpi) */
+export const ptToDots = (pt: number) => Math.round(((pt * 25.4) / 72) * DOTS_PER_MM);
+/** 프린터 점 → pt (화면에 ‘자동 = 약 11pt’로 보여 줄 때) */
+export const dotsToPt = (dots: number) => Math.round(((dots / DOTS_PER_MM) * 72) / 25.4);
+
+/** 그 글꼴로 이 글자들을 그릴 수 있게 미리 받아 둬요 (못 받으면 있는 글꼴로) */
+async function ensureFont(font: string, text: string) {
   try {
-    await document.fonts.load(`700 ${sizePx}px ${FONT}`, text);
+    await document.fonts.load(font, text);
   } catch {
     /* fall back to whatever is available */
   }
 }
 
-/** Shrinks (down to 70%) then truncates with … so the text fits maxWidth. */
-function fitText(ctx: CanvasRenderingContext2D, text: string, size: number, maxWidth: number): { text: string; size: number } {
+/** Shrinks (down to 70%) then truncates with … so the text fits maxWidth. `font(s)` = 크기 s일 때 ctx.font 값 */
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  size: number,
+  maxWidth: number,
+  font: (s: number) => string = (s) => `700 ${s}px ${FONT}`,
+): { text: string; size: number } {
   let s = size;
-  ctx.font = `700 ${s}px ${FONT}`;
+  ctx.font = font(s);
   while (ctx.measureText(text).width > maxWidth && s > size * 0.7) {
     s -= 1;
-    ctx.font = `700 ${s}px ${FONT}`;
+    ctx.font = font(s);
   }
   if (ctx.measureText(text).width <= maxWidth) return { text, size: s };
   let t = text;
   while (t.length > 1 && ctx.measureText(`${t}…`).width > maxWidth) t = t.slice(0, -1);
   return { text: `${t}…`, size: s };
+}
+
+/** 라벨 글자 자동 크기 (프린터 점) — 디자인에서 크기를 비워 두면 이걸 써요 */
+export function autoSizes(style: LabelStyle, hMm: number, hasName = true, hasPrice = true) {
+  const H = Math.round(hMm * DOTS_PER_MM);
+  if (style === "price") {
+    return {
+      name: Math.max(16, Math.round(H * (hasPrice ? 0.2 : 0.26))),
+      price: Math.max(18, Math.round(H * (hasName ? 0.32 : 0.45))),
+      code: Math.max(16, Math.round(H * 0.15)),
+    };
+  }
+  return { name: Math.max(18, Math.round(H * 0.19)), price: Math.max(18, Math.round(H * 0.19)), code: Math.max(16, Math.round(H * 0.15)) };
 }
 
 /** 바코드 양옆에 남길 빈 공간(모듈 수, 한쪽) — 라벨 가장자리까지 포함 */
@@ -118,15 +144,27 @@ export async function renderLabelCanvas(
   style: LabelStyle,
   offsetXmm = 0,
   offsetYmm = 0,
+  design: LabelDesign = DEFAULT_DESIGN,
 ): Promise<HTMLCanvasElement> {
   const W = Math.round(size.w * DOTS_PER_MM);
   const H = Math.round(size.h * DOTS_PER_MM);
   const pad = Math.round(1.5 * DOTS_PER_MM);
   const inner = W - pad * 2;
   const price = won(p.sale_price);
-  // 이름이 비었거나 가격이 0원이면 안 찍어요 (상품 없이 만든 바코드 라벨 등) — 그만큼 바코드가 커져요
+  // 이름이 비었거나 가격이 0원이면 안 찍어요 (상품 없이 만든 바코드 라벨 등) — 그만큼 다른 게 커져요
   const showName = show.name && p.name.trim() !== "";
   const showPrice = show.price && p.sale_price > 0;
+  const name = showName ? p.name.trim() : "";
+
+  // 바코드 라벨인데 바코드를 끄거나 번호가 없으면 ‘이름+가격만’ 모양으로
+  const textOnly = style === "price" || !show.barcode || !p.barcode;
+  const d = design[textOnly ? "price" : "label"] ?? DEFAULT_DESIGN[textOnly ? "price" : "label"];
+  const nf: LabelFont = fontById(d.name.font);
+  const pf: LabelFont = fontById(d.price.font);
+  await Promise.all([loadFontCss(nf), loadFontCss(pf)]);
+  const auto = autoSizes(textOnly ? "price" : "label", size.h, Boolean(name), showPrice);
+  const nameFont = (s: number) => fontCss(nf, nf.weight, s);
+  const priceFont = (s: number) => fontCss(pf, pf.heavy, s);
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -141,70 +179,125 @@ export async function renderLabelCanvas(
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
 
-  let top = pad;
-  let bottom = H - pad;
-
   // 이름+가격만 (‘가격표’, 2026-12-01 사장님 요청): 바코드 없이 이름(두 줄까지)과 가격을 크게, 가운데에.
-  //   바코드 라벨인데 바코드를 끄거나 번호가 없을 때도 이 모양이에요.
-  if (style === "price" || !show.barcode || !p.barcode) {
-    const name = showName ? p.name.trim() : "";
-    const nameMax = Math.max(16, Math.round(H * (showPrice ? 0.2 : 0.26)));
-    const nameMin = Math.max(14, Math.round(H * 0.11));
-    const priceTarget = Math.max(18, Math.round(H * (name ? 0.32 : 0.45)));
-    await ensureFont(nameMax, name || "0");
-    await ensureFont(priceTarget, `${price}0123456789`);
-
+  if (textOnly) {
+    let nsMax = d.name.size ? ptToDots(d.name.size) : auto.name;
+    let psMax = d.price.size ? ptToDots(d.price.size) : auto.price;
+    await ensureFont(nameFont(nsMax), name || "0");
+    await ensureFont(priceFont(psMax), `${price}0123456789`);
+    const avail = H - pad; // 위아래 여백은 반씩만
     let nameLines: string[] = [];
-    let ns = nameMax;
-    if (name) {
-      for (; ; ns -= 1) {
-        ctx.font = `700 ${ns}px ${FONT}`;
-        const r = wrapText(ctx, name, inner, 2);
-        nameLines = r.lines;
-        if (r.fits || ns <= nameMin) break;
+    let ns = nsMax;
+    let pfit: { text: string; size: number } | null = null;
+    let lineH = 0;
+    let gap = 0;
+    let total = 0;
+    // 크게 골라 라벨을 넘치면 둘 다 조금씩 줄여요 (미리보기에 보이는 그대로 인쇄돼요)
+    for (let tries = 0; tries < 40; tries += 1) {
+      nameLines = [];
+      ns = nsMax;
+      if (name) {
+        const nameMin = Math.max(10, Math.round(nsMax * (d.name.size ? 0.7 : 0.55)));
+        for (; ; ns -= 1) {
+          ctx.font = nameFont(ns);
+          const r = wrapText(ctx, name, inner, 2);
+          nameLines = r.lines;
+          if (r.fits || ns <= nameMin) break;
+        }
       }
+      pfit = showPrice ? fitText(ctx, price, psMax, inner, priceFont) : null;
+      lineH = Math.round(ns * 1.18);
+      gap = nameLines.length && pfit ? Math.round(H * 0.04) : 0;
+      total = nameLines.length * lineH + gap + (pfit ? pfit.size : 0);
+      if (total <= avail || (nsMax <= 10 && psMax <= 10)) break;
+      nsMax = Math.max(10, Math.floor(nsMax * 0.93));
+      psMax = Math.max(10, Math.floor(psMax * 0.93));
     }
-    const pf = showPrice ? fitText(ctx, price, priceTarget, inner) : null;
-    const lineH = Math.round(ns * 1.18);
-    const gap = nameLines.length && pf ? Math.round(H * 0.04) : 0;
-    const total = nameLines.length * lineH + gap + (pf ? pf.size : 0);
-    let y = Math.max(pad, Math.round((H - total) / 2));
-    ctx.font = `700 ${ns}px ${FONT}`;
+    let y = Math.max(Math.round(pad / 2), Math.round((H - total) / 2));
+    ctx.font = nameFont(ns);
     for (const line of nameLines) {
       ctx.fillText(line, W / 2, y + ns * 0.92);
       y += lineH;
     }
-    if (pf) {
-      ctx.font = `800 ${pf.size}px ${FONT}`;
-      ctx.fillText(pf.text, W / 2, y + gap + pf.size * 0.86);
+    if (pfit) {
+      ctx.font = priceFont(pfit.size);
+      ctx.fillText(pfit.text, W / 2, y + gap + pfit.size * 0.86);
     }
     return canvas;
   }
 
   // 바코드 라벨 (사장님 예시 라벨과 같게, 2026-11-17):
-  //   맨 위 한 줄 ‘이름 가격’ (크게) · 가운데 바코드 막대 (가로 꽉) · 아래 바코드 번호 (크게, 가운데)
-  const line = [showName ? p.name.trim() : "", showPrice ? price : ""].filter(Boolean).join("  ");
-  const lineSize = Math.max(18, Math.round(H * 0.19));
-  const codeSize = Math.max(16, Math.round(H * 0.15));
-  await ensureFont(lineSize, line || "0");
-  if (line) {
-    const f = fitText(ctx, line, lineSize, inner);
-    ctx.font = `700 ${f.size}px ${FONT}`;
-    ctx.fillText(f.text, W / 2, top + f.size * 0.9);
-    top += Math.round(f.size * 1.12);
+  //   맨 위 한 줄 ‘이름 가격’ · 가운데 바코드 막대 (가로 꽉) · 아래 바코드 번호 (가운데)
+  const code = p.barcode as string;
+  let nS = d.name.size ? ptToDots(d.name.size) : auto.name;
+  let pS = d.price.size ? ptToDots(d.price.size) : auto.price;
+  let cS = d.code.size ? ptToDots(d.code.size) : auto.code;
+  await ensureFont(nameFont(nS), name || "0");
+  await ensureFont(priceFont(Math.max(pS, cS)), `${price}${code}0123456789`);
+  const barGap = Math.round(DOTS_PER_MM * 0.4);
+  const minBar = Math.round(H * 0.3);
+  // 글자를 크게 골라도 바코드 막대는 라벨 높이의 30%는 남겨요 (스캔되게) — 모자라면 글자를 조금씩 줄여요
+  for (let tries = 0; tries < 40; tries += 1) {
+    const lineH = name || showPrice ? Math.round(Math.max(name ? nS : 0, showPrice ? pS : 0) * 1.12) : 0;
+    const barH = H - pad * 2 - lineH - Math.round(cS * 1.05) - barGap * 2;
+    if (barH >= minBar || (nS <= 10 && pS <= 10 && cS <= 10)) break;
+    nS = Math.max(10, Math.floor(nS * 0.93));
+    pS = Math.max(10, Math.floor(pS * 0.93));
+    cS = Math.max(10, Math.floor(cS * 0.93));
   }
 
-  if (show.barcode && p.barcode) {
-    const code = p.barcode;
-    const fc = fitText(ctx, code, codeSize, inner);
-    ctx.font = `600 ${fc.size}px ${FONT}`;
-    ctx.fillText(fc.text, W / 2, bottom - fc.size * 0.1);
-    bottom -= Math.round(fc.size * 1.05);
-    const gap = Math.round(DOTS_PER_MM * 0.4);
-    const barH = bottom - top - gap * 2;
-    const bc = barcodeCanvas(code, W, barH, null);
-    if (bc) ctx.drawImage(bc, Math.round((W - bc.width) / 2), top + gap + Math.max(0, Math.round((barH - bc.height) / 2)));
+  let top = pad;
+  let bottom = H - pad;
+  if (name || showPrice) {
+    // 이름과 가격은 글꼴이 달라도 한 줄에 — 넘치면 둘 다 70%까지 줄이고, 그래도 넘치면 이름 끝을 …로
+    const measure = (t: string, f: string) => {
+      ctx.font = f;
+      return t ? ctx.measureText(t).width : 0;
+    };
+    let k = 1;
+    let sep = 0;
+    let wN = 0;
+    let wP = 0;
+    for (; ; k -= 0.02) {
+      sep = name && showPrice ? Math.round(Math.min(nS, pS) * k * 0.6) : 0;
+      wN = measure(name, nameFont(Math.round(nS * k)));
+      wP = showPrice ? measure(price, priceFont(Math.round(pS * k))) : 0;
+      if (wN + sep + wP <= inner || k <= 0.7) break;
+    }
+    const ns = Math.round(nS * k);
+    const ps = Math.round(pS * k);
+    let nameText = name;
+    if (wN + sep + wP > inner && name) {
+      ctx.font = nameFont(ns);
+      const room = Math.max(0, inner - sep - wP);
+      while (nameText.length > 1 && ctx.measureText(`${nameText}…`).width > room) nameText = nameText.slice(0, -1);
+      nameText = `${nameText}…`;
+      wN = ctx.measureText(nameText).width;
+    }
+    const lineSize = Math.max(name ? ns : 0, showPrice ? ps : 0);
+    const base = top + lineSize * 0.9;
+    let x = (W - (wN + sep + wP)) / 2;
+    ctx.textAlign = "left";
+    if (name) {
+      ctx.font = nameFont(ns);
+      ctx.fillText(nameText, x, base);
+      x += wN + sep;
+    }
+    if (showPrice) {
+      ctx.font = priceFont(ps);
+      ctx.fillText(price, x, base);
+    }
+    ctx.textAlign = "center";
+    top += Math.round(lineSize * 1.12);
   }
+
+  const fc = fitText(ctx, code, cS, inner, (s) => fontCss(pf, pf.weight, s));
+  ctx.font = fontCss(pf, pf.weight, fc.size);
+  ctx.fillText(fc.text, W / 2, bottom - fc.size * 0.1);
+  bottom -= Math.round(fc.size * 1.05);
+  const barH = bottom - top - barGap * 2;
+  const bc = barcodeCanvas(code, W, barH, null);
+  if (bc) ctx.drawImage(bc, Math.round((W - bc.width) / 2), top + barGap + Math.max(0, Math.round((barH - bc.height) / 2)));
   return canvas;
 }
 
@@ -213,7 +306,7 @@ export async function renderTestCanvas(size: { w: number; h: number }, offsetXmm
   const W = Math.round(size.w * DOTS_PER_MM);
   const H = Math.round(size.h * DOTS_PER_MM);
   const fontSize = Math.max(16, Math.round(H * 0.12));
-  await ensureFont(fontSize, "포포하우스 테스트 0123456789×mm");
+  await ensureFont(`700 ${fontSize}px ${FONT}`, "포포하우스 테스트 0123456789×mm");
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
