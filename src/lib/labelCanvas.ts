@@ -137,6 +137,91 @@ function barcodeCanvas(value: string, maxWidth: number, barHeight: number, digit
   }
 }
 
+const imageCache = new Map<string, Promise<HTMLImageElement>>();
+
+/** 라벨 그림 읽기 (같은 그림은 한 번만 풀어요) */
+function loadImage(src: string): Promise<HTMLImageElement> {
+  let p = imageCache.get(src);
+  if (!p) {
+    p = new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("그림을 읽지 못했어요"));
+      img.src = src;
+    });
+    imageCache.set(src, p);
+    if (imageCache.size > 6) imageCache.delete(imageCache.keys().next().value as string);
+  }
+  return p;
+}
+
+/**
+ * 회색 그림을 프린터 점(검정/흰색)으로 — 선만: 기준보다 어두우면 검정 / 점 무늬: 명암을 점의 촘촘함으로(Floyd–Steinberg).
+ * darkness 0~100 (50 = 보통, 높을수록 더 까맣게)
+ */
+export function toPrinterDots(img: ImageData, mode: "line" | "dots", darkness = 50) {
+  const { width: w, height: h, data: px } = img;
+  const g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i += 1) {
+    const a = px[i * 4 + 3] / 255;
+    g[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) * a + 255 * (1 - a);
+  }
+  if (mode === "line") {
+    const t = 70 + darkness * 1.5;
+    for (let i = 0; i < w * h; i += 1) g[i] = g[i] < t ? 0 : 255;
+  } else {
+    const shift = (50 - darkness) * 2.4;
+    for (let i = 0; i < w * h; i += 1) g[i] += shift;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const i = y * w + x;
+        const old = g[i];
+        const v = old < 128 ? 0 : 255;
+        const e = old - v;
+        g[i] = v;
+        if (x + 1 < w) g[i + 1] += (e * 7) / 16;
+        if (y + 1 < h) {
+          if (x > 0) g[i + w - 1] += (e * 3) / 16;
+          g[i + w] += (e * 5) / 16;
+          if (x + 1 < w) g[i + w + 1] += e / 16;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < w * h; i += 1) {
+    const v = g[i] < 128 ? 0 : 255;
+    px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = v;
+    px[i * 4 + 3] = 255;
+  }
+}
+
+/** 그림을 칸 안에 비율 그대로 맞춰(가운데) 프린터 점으로 바꿔 그려요 */
+function drawMonoImage(
+  ctx: CanvasRenderingContext2D,
+  pic: HTMLImageElement,
+  box: { x: number; y: number; w: number; h: number },
+  mode: "line" | "dots",
+  darkness: number,
+) {
+  const s = Math.min(box.w / pic.naturalWidth, box.h / pic.naturalHeight);
+  const w = Math.max(1, Math.round(pic.naturalWidth * s));
+  const h = Math.max(1, Math.round(pic.naturalHeight * s));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const x = c.getContext("2d");
+  if (!x) return;
+  x.fillStyle = "#fff";
+  x.fillRect(0, 0, w, h);
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = "high";
+  x.drawImage(pic, 0, 0, w, h);
+  const data = x.getImageData(0, 0, w, h);
+  toPrinterDots(data, mode, darkness);
+  x.putImageData(data, 0, 0);
+  ctx.drawImage(c, Math.round(box.x + (box.w - w) / 2), Math.round(box.y + (box.h - h) / 2));
+}
+
 export async function renderLabelCanvas(
   p: Pick<Product, "name" | "barcode" | "sale_price">,
   size: { w: number; h: number },
@@ -180,7 +265,26 @@ export async function renderLabelCanvas(
   ctx.textBaseline = "alphabetic";
 
   // 이름+가격만 (‘가격표’, 2026-12-01 사장님 요청): 바코드 없이 이름(두 줄까지)과 가격을 크게, 가운데에.
+  //   그림(2026-12-02)을 넣으면 그림 칸을 빼고 남은 자리에서 가운데로.
   if (textOnly) {
+    let area = { x: pad, w: inner };
+    const im = d.image;
+    if (im) {
+      const pic = await loadImage(im.src).catch(() => null);
+      if (pic) {
+        const edge = Math.round(pad / 2);
+        if (im.position === "full") {
+          drawMonoImage(ctx, pic, { x: edge, y: edge, w: W - edge * 2, h: H - edge * 2 }, im.mode, im.darkness);
+          return canvas;
+        }
+        const boxW = Math.round((W * im.width) / 100);
+        const gapX = DOTS_PER_MM; // 그림과 글자 사이 1mm
+        const box = im.position === "left" ? { x: edge, y: edge, w: boxW - edge, h: H - edge * 2 } : { x: W - boxW, y: edge, w: boxW - edge, h: H - edge * 2 };
+        drawMonoImage(ctx, pic, box, im.mode, im.darkness);
+        area = im.position === "left" ? { x: boxW + gapX, w: W - boxW - gapX - pad } : { x: pad, w: W - boxW - gapX - pad };
+      }
+    }
+    const cx = area.x + area.w / 2;
     let nsMax = d.name.size ? ptToDots(d.name.size) : auto.name;
     let psMax = d.price.size ? ptToDots(d.price.size) : auto.price;
     await ensureFont(nameFont(nsMax), name || "0");
@@ -200,12 +304,12 @@ export async function renderLabelCanvas(
         const nameMin = Math.max(10, Math.round(nsMax * (d.name.size ? 0.7 : 0.55)));
         for (; ; ns -= 1) {
           ctx.font = nameFont(ns);
-          const r = wrapText(ctx, name, inner, 2);
+          const r = wrapText(ctx, name, area.w, 2);
           nameLines = r.lines;
           if (r.fits || ns <= nameMin) break;
         }
       }
-      pfit = showPrice ? fitText(ctx, price, psMax, inner, priceFont) : null;
+      pfit = showPrice ? fitText(ctx, price, psMax, area.w, priceFont) : null;
       lineH = Math.round(ns * 1.18);
       gap = nameLines.length && pfit ? Math.round(H * 0.04) : 0;
       total = nameLines.length * lineH + gap + (pfit ? pfit.size : 0);
@@ -216,12 +320,12 @@ export async function renderLabelCanvas(
     let y = Math.max(Math.round(pad / 2), Math.round((H - total) / 2));
     ctx.font = nameFont(ns);
     for (const line of nameLines) {
-      ctx.fillText(line, W / 2, y + ns * 0.92);
+      ctx.fillText(line, cx, y + ns * 0.92);
       y += lineH;
     }
     if (pfit) {
       ctx.font = priceFont(pfit.size);
-      ctx.fillText(pfit.text, W / 2, y + gap + pfit.size * 0.86);
+      ctx.fillText(pfit.text, cx, y + gap + pfit.size * 0.86);
     }
     return canvas;
   }

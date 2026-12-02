@@ -1,4 +1,4 @@
-import type { LabelDesign, LabelStyleDesign, LabelTextDesign } from "./types";
+import type { LabelDesign, LabelImageDesign, LabelStyleDesign, LabelTextDesign } from "./types";
 
 /**
  * 라벨 글꼴 — 모두 상업적으로도 무료(SIL OFL)인 한글 글꼴이에요.
@@ -69,7 +69,7 @@ export const PT_MIN = 6;
 export const PT_MAX = 40;
 
 const auto = (font = DEFAULT_FONT): LabelTextDesign => ({ font, size: null });
-const autoStyle = (): LabelStyleDesign => ({ name: auto(), price: auto(), code: { size: null } });
+const autoStyle = (): LabelStyleDesign => ({ name: auto(), price: auto(), code: { size: null }, image: null });
 
 export const DEFAULT_DESIGN: LabelDesign = { label: autoStyle(), price: autoStyle() };
 
@@ -81,9 +81,33 @@ const cleanText = (v: unknown): LabelTextDesign => {
   return { font: fontById(o.font).id, size: cleanSize(o.size) };
 };
 
+/** 그림은 data URL만, 너무 크면(약 600KB 넘게) 버려요 — 디자인은 노트북이 뽑을 때마다 읽어서 가볍게 */
+export const IMAGE_MAX_CHARS = 600_000;
+const clamp = (v: unknown, lo: number, hi: number, d: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d;
+
+export const DEFAULT_IMAGE: Omit<LabelImageDesign, "src"> = { position: "left", mode: "line", darkness: 50, width: 38 };
+
+const cleanImage = (v: unknown): LabelImageDesign | null => {
+  const o = (v ?? null) as Partial<LabelImageDesign> | null;
+  if (!o || typeof o.src !== "string" || !/^data:image\/(png|jpeg|webp);base64,/.test(o.src) || o.src.length > IMAGE_MAX_CHARS) return null;
+  return {
+    src: o.src,
+    position: o.position === "right" || o.position === "full" ? o.position : "left",
+    mode: o.mode === "dots" ? "dots" : "line",
+    darkness: clamp(o.darkness, 0, 100, DEFAULT_IMAGE.darkness),
+    width: clamp(o.width, 25, 60, DEFAULT_IMAGE.width),
+  };
+};
+
 const cleanStyle = (v: unknown): LabelStyleDesign => {
   const o = (v ?? {}) as Partial<LabelStyleDesign>;
-  return { name: cleanText(o.name), price: cleanText(o.price), code: { size: cleanSize(o.code?.size) } };
+  return {
+    name: cleanText(o.name),
+    price: cleanText(o.price),
+    code: { size: cleanSize(o.code?.size) },
+    image: cleanImage(o.image),
+  };
 };
 
 /** DB에서 온 값(없거나 모양이 틀려도)을 안전한 디자인으로 */

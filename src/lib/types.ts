@@ -86,6 +86,22 @@ export interface LabelStyleDesign {
   price: LabelTextDesign;
   /** 바코드 밑 번호 (바코드 라벨만) — 글꼴은 가격과 같아요 */
   code: { size: number | null };
+  /** 라벨에 넣는 그림 (이름+가격만 라벨, 2026-12-02) — 없으면 null */
+  image?: LabelImageDesign | null;
+}
+
+/** 라벨 그림 — 라벨 프린터는 검은 점·흰 점만 찍어서, 인쇄할 때 ‘선만’ 또는 ‘점 무늬’로 바꿔요 */
+export interface LabelImageDesign {
+  /** 그림 (PNG/JPEG data URL, 가로·세로 400px 이하로 줄여 저장) */
+  src: string;
+  /** 왼쪽 · 오른쪽 · 그림만(라벨 가득) */
+  position: "left" | "right" | "full";
+  /** 선만(또렷, 로고·캐릭터) · 점 무늬(명암, 사진) */
+  mode: "line" | "dots";
+  /** 진하기 0~100 (높을수록 더 까맣게), 기본 50 */
+  darkness: number;
+  /** 그림 칸 너비 — 라벨 가로의 % (25~60), 그림만이면 안 써요 */
+  width: number;
 }
 
 /** 가게 공통 라벨 디자인 (v14, app_settings.label_design) — 폰에서 정하면 노트북도 똑같이 뽑아요 */
