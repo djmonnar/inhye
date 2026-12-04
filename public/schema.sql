@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 14,
+    'version', 15,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -844,6 +844,72 @@ alter table public.kakao_bot_users enable row level security;
 alter table public.kakao_bot_codes enable row level security;
 alter table public.kakao_bot_sessions enable row level security;
 revoke all on public.kakao_bot_users, public.kakao_bot_codes, public.kakao_bot_sessions from anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 매출 알림 (v15, 2026-12-04): 빅솔론에 새 결제가 생기면 폰으로 알려요 (웹 푸시 — 아이폰은 홈 화면 앱, + 카톡 선택)
+--   push_subscriptions  = 알림 받을 기기 (서버만 읽고 써요)
+--   sales_alert_state   = 켜기·열쇠·마지막으로 본 영수증 (서버만 — 열쇠·푸시 비밀키가 있어요)
+--   10분마다 Supabase pg_cron이 우리 서버(/api/cron/sales)를 불러요 — 빅솔론은 10분보다 자주 부르면 막아요.
+--   열쇠·주소는 표에서 읽어서, 이 파일엔 비밀이 없어요.
+-- ---------------------------------------------------------------------
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  device text,
+  created_at timestamptz not null default now(),
+  last_ok_at timestamptz
+);
+
+create table if not exists public.sales_alert_state (
+  id integer primary key default 1 check (id = 1),
+  enabled boolean not null default false,
+  kakao boolean not null default false,
+  token text,
+  app_url text,
+  vapid_public text,
+  vapid_private text,
+  day text,
+  seen jsonb not null default '[]'::jsonb,
+  baseline_done boolean not null default false,
+  last_check_at timestamptz,
+  last_alert_at timestamptz,
+  last_error text,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+alter table public.sales_alert_state enable row level security;
+revoke all on public.push_subscriptions, public.sales_alert_state from anon, authenticated;
+
+do $$
+begin
+  begin
+    create extension if not exists pg_cron with schema pg_catalog;
+    create extension if not exists pg_net with schema extensions;
+  exception when others then
+    raise notice 'pg_cron/pg_net을 켜지 못했어요 — 매출 알림 자동 확인이 안 돼요: %', sqlerrm;
+    return;
+  end;
+  -- 같은 이름이면 덮어써요 (여러 번 실행해도 하나)
+  perform cron.schedule(
+    'popo-sales-alert',
+    '*/10 * * * *',
+    $cmd$
+      select net.http_get(
+        url := s.app_url || '/api/cron/sales',
+        headers := jsonb_build_object('authorization', 'Bearer ' || s.token),
+        timeout_milliseconds := 25000
+      )
+      from public.sales_alert_state s
+      where s.enabled and s.token is not null and s.app_url is not null
+    $cmd$
+  );
+exception when others then
+  raise notice '매출 알림 예약을 만들지 못했어요: %', sqlerrm;
+end $$;
 
 -- 새로 만든 표·함수를 API가 바로 알아보게 해요 (schema cache 새로고침)
 notify pgrst, 'reload schema';

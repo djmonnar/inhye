@@ -143,13 +143,13 @@ async function accessToken(): Promise<string> {
 }
 
 /** 나와의 채팅방으로 글 보내기 (200자까지) */
-export async function sendMemo(text: string, link: string) {
+export async function sendMemo(text: string, link: string, buttonTitle = "주문 보기") {
   const token = await accessToken();
   const template = {
     object_type: "text",
     text: text.slice(0, 200),
     link: { web_url: link, mobile_web_url: link },
-    button_title: "주문 보기",
+    button_title: buttonTitle,
   };
   const res = await fetch("https://kapi.kakao.com/v2/api/talk/memo/default/send", {
     method: "POST",

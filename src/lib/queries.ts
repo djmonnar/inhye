@@ -93,6 +93,7 @@ export function useRefresh() {
         | "barcode-issues"
         | "print-stations"
         | "label-design"
+        | "alerts"
       )[]
     ) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }))),
     [qc],
@@ -125,6 +126,11 @@ export function useKakaoBot() {
 
 export function useOrders() {
   return useQuery({ queryKey: ["orders"], queryFn: () => store().listOrders() });
+}
+
+/** 매출 알림 상태 — 1분마다 새로 (마지막 확인 시각) */
+export function useAlertStatus() {
+  return useQuery({ queryKey: ["alerts"], queryFn: () => store().alertStatus(), retry: false, refetchInterval: 60_000 });
 }
 
 export function useKakaoStatus(enabled = true) {

@@ -1,4 +1,5 @@
 import type {
+  AlertStatus,
   BarcodeIssue,
   BarcodeIssueInput,
   LabelDesign,
@@ -155,6 +156,15 @@ export interface DataStore {
 
   /** 카카오톡 ‘나에게 보내기’ 알림 */
   kakaoStatus(): Promise<KakaoStatus>;
+  /** 매출 알림 상태 (v15) */
+  alertStatus(): Promise<AlertStatus>;
+  /** 가게 매출 알림 켜기·끄기, 카톡으로도 (관리자) */
+  setSalesAlerts(patch: { enabled?: boolean; kakao?: boolean }): Promise<AlertStatus>;
+  /** 이 기기 웹 푸시 구독 저장 / 지우기 */
+  savePushSubscription(subscription: PushSubscriptionJSON, device: string): Promise<void>;
+  removePushSubscription(endpoint: string): Promise<void>;
+  /** 내 기기로 테스트 알림 */
+  testPush(): Promise<{ sent: number; failed: number; removed: number; kakao?: boolean }>;
   /** 카카오 로그인 주소 (관리자) — 이 주소로 이동하면 연결돼요 */
   kakaoConnectUrl(): Promise<string>;
   /** 지금 알림을 한 번 보내 봐요 (관리자) */

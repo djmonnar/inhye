@@ -446,6 +446,30 @@ export interface PosReceiptsDay {
   linked?: number;
 }
 
+/** 매출 알림 상태 (스키마 v15) */
+export interface AlertStatus {
+  /** v15 표가 있는지 */
+  ready: boolean;
+  /** 가게 매출 알림이 켜져 있는지 (관리자가 켜요) */
+  enabled: boolean;
+  /** 카톡 ‘나에게 보내기’로도 */
+  kakao: boolean;
+  kakaoConnected: boolean;
+  /** 웹 푸시 공개 열쇠 (VAPID) */
+  vapidPublicKey: string | null;
+  /** 내가 알림 받는 기기 수 / 가게 전체 */
+  myDevices: number;
+  allDevices: number;
+  /** 빅솔론 매장키가 있는지 */
+  bixolon: boolean;
+  lastCheckAt: string | null;
+  lastAlertAt: string | null;
+  lastError: string | null;
+  /** 체험 모드 / DB 업데이트 필요 등 */
+  demo?: boolean;
+  message?: string;
+}
+
 export interface PosSyncResult {
   fetched: number;
   inserted: number;

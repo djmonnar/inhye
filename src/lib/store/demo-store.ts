@@ -1,6 +1,7 @@
 import { createStore, get, set } from "idb-keyval";
 import { setRemember, getRemember } from "../supabase";
 import type {
+  AlertStatus,
   BarcodeIssue,
   LabelDesign,
   AppUser,
@@ -735,6 +736,39 @@ export function createDemoStore(): DataStore {
 
     async logenCheck() {
       throw new StoreError("체험 모드에서는 로젠에 연결할 수 없어요.");
+    },
+
+    // 매출 알림은 서버(빅솔론 확인·푸시 보내기)가 있어야 해서 체험 모드에선 안내만 해요
+    async alertStatus(): Promise<AlertStatus> {
+      return {
+        ready: false,
+        demo: true,
+        message: "체험 모드에서는 매출 알림을 쓸 수 없어요. 가게 계정으로 로그인하면 돼요.",
+        enabled: false,
+        kakao: false,
+        kakaoConnected: false,
+        vapidPublicKey: null,
+        myDevices: 0,
+        allDevices: 0,
+        bixolon: false,
+        lastCheckAt: null,
+        lastAlertAt: null,
+        lastError: null,
+      };
+    },
+
+    async setSalesAlerts(): Promise<AlertStatus> {
+      throw new StoreError("체험 모드에서는 매출 알림을 쓸 수 없어요.");
+    },
+
+    async savePushSubscription() {
+      throw new StoreError("체험 모드에서는 매출 알림을 쓸 수 없어요.");
+    },
+
+    async removePushSubscription() {},
+
+    async testPush(): Promise<{ sent: number; failed: number; removed: number }> {
+      throw new StoreError("체험 모드에서는 매출 알림을 쓸 수 없어요.");
     },
 
     async kakaoStatus() {

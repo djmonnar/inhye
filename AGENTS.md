@@ -30,7 +30,7 @@ npm run build
 src/app/(app)/        로그인 후 화면: 홈, products, scan, reorder, suppliers, excel, labels,
                       print-station, sales(+receipts, settle=A/B 정산), orders, report, members, guide, history, more, kakao-bot(챗봇 연결)
 src/app/login, setup  로그인(자동 로그인) / 처음 설정(SQL 안내, 관리자 계정)
-src/app/api/          setup/admin, setup/schema(DB에 schema.sql 바로 적용), members, pos/status, pos/sync, pos/live(빅솔론 하루치 바로 보기, 저장 없음), pos/receipts(영수증별, 저장 없음), pos/settle(기간 상품별+분류명, 정산의 A/B 쪽, 최대 31일 — 꽃다발 주문은 store.settleOrders), orders/chat(주문 비서), logen/{status,register,slips,check}(로젠택배 — 궁중수라간 서버 logenRelay 경유), kakao/{status,connect,callback,test}, kakao/skill(카카오 챗봇 스킬 서버), kakao/bot(챗봇 연결 코드·연결 관리), cron/orders(매일 알림), ai/{product,link,promo,report}
+src/app/api/          alerts(+subscribe, test — 매출 알림), cron/sales(pg_cron이 10분마다), setup/admin, setup/schema(DB에 schema.sql 바로 적용), members, pos/status, pos/sync, pos/live(빅솔론 하루치 바로 보기, 저장 없음), pos/receipts(영수증별, 저장 없음), pos/settle(기간 상품별+분류명, 정산의 A/B 쪽, 최대 31일 — 꽃다발 주문은 store.settleOrders), orders/chat(주문 비서), logen/{status,register,slips,check}(로젠택배 — 궁중수라간 서버 logenRelay 경유), kakao/{status,connect,callback,test}, kakao/skill(카카오 챗봇 스킬 서버), kakao/bot(챗봇 연결 코드·연결 관리), cron/orders(매일 알림), ai/{product,link,promo,report}
 src/components/       ui.tsx(공용 UI), OrderChat(주문 비서 — 주문 화면·홈 떠 있는 버튼 공용), WhenPicker(날짜·시간 버튼), DayNav, ProductForm, BarcodeScanner, StockSheet, SupplierSheet,
                       SourcePrices(상품 화면 ‘거래처별 가격’ + 가격 기록 시트), labels.tsx(라벨 공용), LabelDesigner(라벨 글꼴·글자 크기 편집 + 미리보기), BarcodeMaker(상품 없이 바코드만 만들기 — 라벨 화면), PrintStations(인쇄 노트북 고르기·켜져 있는지), SendLabelSheet, AiFillSheet, PromoSheet, Mascot
 src/lib/store/        데이터 계층 인터페이스(types.ts) + supabase-store.ts + demo-store.ts
@@ -79,6 +79,7 @@ public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해
 | OpenAI | ✅ 사진→상품정보, 링크→상품정보, 홍보글, 가게 리포트, 주문 비서 (`OPENAI_API_KEY`) | [features.md](docs/wiki/features.md) |
 | 카카오톡 ‘나에게 보내기’ | ✅ 연결·테스트 발송 확인(2026-11-10). 보내는 시간은 주문 화면에서 선택(스키마 v4 `app_settings`) | [orders-kakao.md](docs/wiki/orders-kakao.md) |
 | 로젠택배 API | 🟡 미리 만들어 둠(2026-11-16): 계약 코드·키 대기. 궁중수라간 Firebase 고정 IP(34.50.34.252)의 별도 함수 `logenRelay`를 거쳐요 — `djmonnar/gjsuragan` 브랜치 `logen-relay-popohouse`에 올림(2026-11-16, 유닛 627·lint·smoke 통과). 머지·Secret·배포는 사용자 | [logen.md](docs/wiki/logen.md) |
+| 매출 알림 (웹 푸시) | 🟡 만들어 둠(2026-12-04): `/setup` v15 적용 후 아이폰 홈 화면 앱에서 켜기 — 실제 도착은 사용자 확인 대기 | [sales-alerts.md](docs/wiki/sales-alerts.md) |
 | 카카오 챗봇 (오픈빌더 스킬) | ✅ 카톡에서 주문 등록 동작 확인(2026-11-13) + **AI 해석·주문 비서**(정해진 모양 주문은 AI 없이 바로 `orderParse.ts`, AI가 5초 넘으면 ‘결과 보기’). **폴백 블록 콜백 켬(2026-11-14)** → 콜백 블록은 매번 `useCallback:true`가 먼저여야 해서 route가 대기 문구 없이 `{useCallback:true}` 후 콜백으로 답 |  [suppliers-kakao-bot.md](docs/wiki/suppliers-kakao-bot.md) |
 
 ## 7. 다음에 할 일 (열린 문제)
@@ -100,6 +101,7 @@ public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해
 16. **상품 없이 만든 바코드도 노트북으로 (스키마 v12, 2026-11-28)**: `print_jobs.product_id` null 허용 + `issue_id`(→ `barcode_issues`) + 둘 중 하나는 꼭(`print_jobs_target_check`) — `/setup`에서 v12 적용. 대기열 한 줄 = 상품 또는 만든 바코드(`PrintRequest`에 `product_id` 또는 `issue_id`). 매장 라벨은 40×20, 노트북 드라이버 ‘페이지 설정’에 다이컷 라벨 40×20 용지([printing.md](docs/wiki/printing.md)).
 17. **만든 바코드 지우기 (스키마 v13, 2026-11-28)**: `barcode_issues.hidden_at` — 목록에서 숨기기만, 번호는 계속 ‘쓴 번호’. 관리자만(트리거 `barcode_issue_guard`가 DB에서도 막음). `/setup`에서 v13 적용. 화면 목록·라벨 고르기에선 숨긴 것 빼고, 번호 정하기·노트북 대기열·스캔 안내에선 전부.
 18. **라벨 글꼴·글자 크기 (스키마 v14, 2026-12-02)**: `app_settings.label_design` jsonb = 가게 공통 디자인(관리자만 저장) — 모양(바코드 라벨 / 이름+가격만)마다 이름·가격 글꼴과 크기(pt, null=자동), 바코드 번호 크기. 글꼴 목록·불러오기는 `src/lib/labelDesign.ts`(무료 OFL 12종, 프리텐다드·주아는 앱에 있고 나머지는 구글 폰트를 고를 때만), 그리기는 `renderLabelCanvas(..., design)`. 편집기 `src/components/LabelDesigner.tsx`(인쇄 탭, 프린터 점 미리보기). 노트북 스테이션은 뽑을 때마다 디자인을 새로 읽어요. `/setup`에서 v14 적용. **그림 넣기**(같은 날): 이름+가격만 라벨에만, `label_design.price.image`(data URL 400px 이하·60만 자 이하, 자리 왼쪽/오른쪽/그림만, 선만/점 무늬, 진하기, 칸 너비) — 그릴 때 `toPrinterDots`로 흑백 점. 스키마 변경 없음.
+19. **매출 알림 (스키마 v15, 2026-12-04)**: 새 결제 → 웹 푸시(아이폰은 iOS 16.4+ 홈 화면 앱) + 카톡 선택. Supabase **pg_cron**이 10분마다 `/api/cron/sales`(열쇠는 `sales_alert_state.token`) → `pollSales`가 빅솔론 영수증에서 처음 보는 결제를 알려요. VAPID·열쇠는 서버가 만들어 서버 전용 표에. 화면 `/alerts`, 서비스 워커 `public/sw.js`(캐시 없음). `/setup`에서 v15 적용. 자세히 [sales-alerts.md](docs/wiki/sales-alerts.md).
 11. **(준비 중) 로젠택배 · 네이버 스마트스토어 (2026-11-16)**: 사용자가 로젠 계약 코드 발급을 기다리는 중. 송장은 스마트스토어 굿스플로(윈도우 노트북)로 시작. 앱 연동(커머스API 주문 가져오기·발송처리)은 사용자가 원할 때 — 호출 IP 등록 요건부터 확인. 정산 귀속(A·B·따로)과 재고 겹침은 사용자 결정 필요.
 
 결정·발견 기록은 [`docs/wiki/decisions.md`](docs/wiki/decisions.md)에 날짜순으로 있어요.

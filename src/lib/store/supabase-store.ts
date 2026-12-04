@@ -5,6 +5,7 @@ import { cleanBarcodeInput, nextStoreBarcodes, STORE_CODE_LENGTHS, storeCodeLike
 import { blobToDataUrl } from "../image";
 import { loginEmail, setRemember, supabase } from "../supabase";
 import type {
+  AlertStatus,
   BarcodeIssue,
   LabelDesign,
   AiProductDraft,
@@ -643,6 +644,26 @@ export function createSupabaseStore(): DataStore {
 
     async kakaoStatus() {
       return api<KakaoStatus>("/api/kakao/status", "GET");
+    },
+
+    async alertStatus() {
+      return api<AlertStatus>("/api/alerts", "GET");
+    },
+
+    async setSalesAlerts(patch) {
+      return api<AlertStatus>("/api/alerts", "POST", patch);
+    },
+
+    async savePushSubscription(subscription, device) {
+      await api<{ ok: boolean }>("/api/alerts/subscribe", "POST", { subscription, device });
+    },
+
+    async removePushSubscription(endpoint) {
+      await api<{ ok: boolean }>("/api/alerts/subscribe", "DELETE", { endpoint });
+    },
+
+    async testPush() {
+      return api<{ sent: number; failed: number; removed: number; kakao?: boolean }>("/api/alerts/test", "POST", {});
     },
 
     async kakaoConnectUrl() {

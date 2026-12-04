@@ -1,0 +1,197 @@
+"use client";
+
+import { BellRing, Share, SquarePlus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAuth, useToast } from "@/components/providers";
+import { Loading, PageHeader, Toggle } from "@/components/ui";
+import { relTime } from "@/lib/format";
+import { currentSubscription, deviceName, isIOS, pushSupport, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push";
+import { useAlertStatus, useRefresh } from "@/lib/queries";
+import { store } from "@/lib/store";
+
+/** pg_cron은 10분마다 — 25분 넘게 확인이 없으면 멈춘 걸로 봐요 */
+const STALE_MS = 25 * 60_000;
+
+export default function AlertsPage() {
+  const toast = useToast();
+  const refresh = useRefresh();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const { data: st, isLoading, error, dataUpdatedAt } = useAlertStatus();
+  const [support, setSupport] = useState<PushSupport | null>(null);
+  const [subscribed, setSubscribed] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 기기 기능은 화면이 뜬 뒤에만 알 수 있어요
+    setSupport(pushSupport());
+    void currentSubscription()
+      .then((s) => setSubscribed(Boolean(s)))
+      .catch(() => setSubscribed(false));
+  }, []);
+
+  if (isLoading || support === null) return <Loading />;
+
+  async function turnOn() {
+    if (!st?.vapidPublicKey) return;
+    setBusy(true);
+    try {
+      // 아이폰은 누른 그 순간 바로 허락을 물어야 해서 맨 먼저 불러요
+      const sub = await subscribePush(st.vapidPublicKey);
+      await store().savePushSubscription(sub, deviceName());
+      if (isAdmin && !st.enabled) await store().setSalesAlerts({ enabled: true });
+      setSubscribed(true);
+      await refresh("alerts");
+      toast("이 폰으로 매출 알림을 받아요! ‘테스트 알림’으로 확인해 보세요", "wow");
+    } catch (e) {
+      setSupport(pushSupport());
+      toast(e instanceof Error ? e.message : "알림을 켜지 못했어요", "sad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOff() {
+    setBusy(true);
+    try {
+      const endpoint = await unsubscribePush();
+      if (endpoint) await store().removePushSubscription(endpoint);
+      setSubscribed(false);
+      await refresh("alerts");
+      toast("이 폰 알림을 껐어요", "wink");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function test() {
+    setBusy(true);
+    try {
+      const r = await store().testPush();
+      if (r.sent) toast(`테스트 알림을 ${r.sent}대에 보냈어요${r.kakao ? " (카톡도)" : ""}`, "wow");
+      else if (r.kakao) toast("카톡으로 테스트 알림을 보냈어요", "wow");
+      else toast("보낼 기기가 없어요. 먼저 ‘이 폰에서 알림 받기’를 눌러 주세요", "sad");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "테스트 알림을 보내지 못했어요", "sad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setShop(patch: { enabled?: boolean; kakao?: boolean }) {
+    try {
+      await store().setSalesAlerts(patch);
+      await refresh("alerts");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "바꾸지 못했어요", "sad");
+    }
+  }
+
+  const notReady = error instanceof Error ? error.message : st && !st.ready ? (st.message ?? "아직 쓸 수 없어요") : null;
+  // 상태를 받아 온 시각 기준으로 (1분마다 새로 받아요)
+  const stale = st?.enabled && (!st.lastCheckAt || dataUpdatedAt - new Date(st.lastCheckAt).getTime() > STALE_MS);
+
+  return (
+    <div>
+      <PageHeader back title="매출 알림" sub="결제가 생기면 폰으로 알려 드려요" />
+      <div className="space-y-4">
+        {notReady && <p className="rounded-2xl bg-butter-100 p-3 text-sm text-butter-700">{notReady}</p>}
+
+        {/* 이 기기 */}
+        <section className="card space-y-3 p-4">
+          <p className="flex items-center gap-1.5 font-cute text-lg">
+            <BellRing size={18} className="text-berry-500" /> 이 폰에서 알림 받기
+          </p>
+          {support === "in-app" ? (
+            <p className="rounded-2xl bg-butter-100 p-3 text-sm text-butter-700">
+              지금 <b>카톡 안 화면</b>이라 알림을 못 받아요. 오른쪽 아래(또는 위) <b>⋯ → ‘다른 브라우저로 열기’</b>로 사파리에서 열어 주세요.
+            </p>
+          ) : support === "ios-browser" ? (
+            <div className="space-y-2 rounded-2xl bg-cream p-3 text-sm">
+              <p className="font-semibold">아이폰은 ‘홈 화면 앱’으로 열어야 알림이 와요 (한 번만)</p>
+              <ol className="list-decimal space-y-1.5 pl-5 text-ink-soft">
+                <li>
+                  사파리 아래쪽 <Share size={14} className="inline -mt-0.5" /> <b>공유</b> 버튼
+                </li>
+                <li>
+                  <SquarePlus size={14} className="inline -mt-0.5" /> <b>홈 화면에 추가</b> → 추가
+                </li>
+                <li>
+                  홈 화면의 <b>포포하우스</b> 아이콘으로 열고 → 더보기 → <b>매출 알림</b> → ‘이 폰에서 알림 받기’
+                </li>
+              </ol>
+              <p className="text-xs text-ink-faint">iOS 16.4 이상이 필요해요 (설정 → 일반 → 정보 → iOS 버전).</p>
+            </div>
+          ) : support === "unsupported" ? (
+            <p className="rounded-2xl bg-butter-100 p-3 text-sm text-butter-700">
+              이 브라우저는 알림을 못 받아요. {isIOS() ? "iOS를 16.4 이상으로 업데이트해 주세요." : "안드로이드는 크롬, PC는 크롬·엣지에서 돼요."}
+            </p>
+          ) : support === "denied" ? (
+            <p className="rounded-2xl bg-butter-100 p-3 text-sm text-butter-700">
+              알림이 꺼져 있어요. {isIOS() ? "아이폰 설정 → 알림 → 포포하우스 → ‘알림 허용’을 켜 주세요." : "주소창 왼쪽 자물쇠 → 알림 → 허용으로 바꿔 주세요."}
+            </p>
+          ) : subscribed ? (
+            <>
+              <p className="rounded-2xl bg-matcha-100 p-3 text-sm text-matcha-700">✓ 이 폰은 매출 알림을 받아요</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" className="btn-soft" disabled={busy} onClick={() => void test()}>
+                  테스트 알림
+                </button>
+                <button type="button" className="btn-ghost" disabled={busy} onClick={() => void turnOff()}>
+                  이 폰 알림 끄기
+                </button>
+              </div>
+            </>
+          ) : (
+            <button type="button" className="btn-primary w-full text-lg" disabled={busy || !st?.vapidPublicKey} onClick={() => void turnOn()}>
+              <BellRing size={20} /> 이 폰에서 알림 받기
+            </button>
+          )}
+          {st?.ready && (
+            <p className="text-xs text-ink-soft">
+              알림 받는 기기: 내 {st.myDevices}대 · 가게 전체 {st.allDevices}대
+            </p>
+          )}
+        </section>
+
+        {/* 가게 전체 */}
+        {st?.ready && (
+          <section className="card space-y-2 p-4">
+            <p className="font-cute text-lg">가게 매출 알림</p>
+            {isAdmin ? (
+              <div className="divide-y-2 divide-dashed divide-line rounded-2xl bg-white">
+                <Toggle checked={st.enabled} onChange={(v) => void setShop({ enabled: v })} label="매출 알림 켜기" desc="10분마다 빅솔론을 확인해서 새 결제를 알려요" />
+                <Toggle
+                  checked={st.kakao}
+                  onChange={(v) => void setShop({ kakao: v })}
+                  label="카톡 ‘나에게 보내기’로도"
+                  desc={st.kakaoConnected ? "홈 화면 앱이 없어도 카톡으로 받아요" : "주문 화면에서 카카오톡을 먼저 연결해 주세요"}
+                />
+              </div>
+            ) : (
+              <p className="text-sm text-ink-soft">{st.enabled ? "켜져 있어요" : "꺼져 있어요 — 관리자가 켤 수 있어요"}</p>
+            )}
+            <ul className="space-y-1 text-xs text-ink-soft">
+              <li>마지막 확인: {st.lastCheckAt ? relTime(st.lastCheckAt) : "아직 없어요"}</li>
+              <li>마지막 알림: {st.lastAlertAt ? relTime(st.lastAlertAt) : "아직 없어요"}</li>
+              {!st.bixolon && <li className="text-danger">빅솔론 매장키(BIXOLON_API_KEY)가 없어서 매출을 확인할 수 없어요.</li>}
+              {st.lastError && <li className="text-danger">최근 오류: {st.lastError}</li>}
+              {stale && st.bixolon && (
+                <li className="text-danger">
+                  자동 확인이 아직 안 돌았어요. 켠 직후라면 10분만 기다려 주세요. 계속 그러면 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 한 번 더 눌러 주세요.
+                </li>
+              )}
+            </ul>
+          </section>
+        )}
+
+        <section className="card space-y-1.5 p-4 text-sm text-ink-soft">
+          <p className="font-cute text-[15px] text-ink">알아 두기</p>
+          <p>· 빅솔론은 10분보다 자주 물어보면 막아서, 결제 후 <b>10분 안쪽</b>에 알림이 와요.</p>
+          <p>· 처음 켠 그때까지의 결제는 알리지 않고, 그 뒤 새 결제부터 알려요. 결제 취소·반품은 알리지 않아요.</p>
+          <p>· 알림을 누르면 매출 영수증 화면이 열려요.</p>
+        </section>
+      </div>
+    </div>
+  );
+}
