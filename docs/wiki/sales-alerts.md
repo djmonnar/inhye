@@ -41,3 +41,10 @@
 - PGlite: v14 위에 v15 두 번(pg_cron 없는 DB에선 안내만 내고 통과), 두 표에 anon/authenticated 권한 없음.
 - `web-push` 요청 만들기(애플 푸시 주소, VAPID 헤더). 실제 아이폰 도착은 사용자 확인 필요.
 - 화면: 아이폰 사파리 → 홈 화면 안내, 카톡 UA → 다른 브라우저 안내, 데스크톱 → 버튼. `/api/cron/sales` 열쇠 없으면 401.
+
+## 궁중수라간 알림과 비교 (2026-12-04, 사용자 요청으로 확인)
+
+- `djmonnar/gjsuragan`은 **Firebase 클라우드 메시징(FCM) 웹 푸시**(`firebase-messaging-compat`, `sw.js`의 `onBackgroundMessage`, 서버 `sendEachForMulticast`, 무효 토큰 끄기). 아이폰은 FCM도 같은 애플 웹 푸시라 **홈 화면 앱 + 허용** 조건이 똑같아요(그쪽 README ‘iPhone 테스트’).
+- 포포하우스는 FCM 없이 표준 웹 푸시(VAPID, `web-push`)로 직접 — Firebase 프로젝트를 섞지 않아도 되고 하는 일은 같아요.
+- 그쪽의 **‘푸시 토큰 초기화’**(토큰 삭제·서비스 워커 해제·캐시 삭제 → 새로고침 후 다시 켜기)를 따라 `/alerts`에 **‘이 폰 알림 초기화’**(`resetPush`: 구독 끊기·서비스 워커 해제·서버 구독 지우기)를 넣었어요. 포포하우스는 캐시를 안 써서 캐시 삭제는 없어요.
+

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
 import { Loading, PageHeader, Toggle } from "@/components/ui";
 import { relTime } from "@/lib/format";
-import { currentSubscription, deviceName, isIOS, pushSupport, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push";
+import { currentSubscription, deviceName, isIOS, pushSupport, resetPush, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push";
 import { useAlertStatus, useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
 
@@ -59,6 +59,19 @@ export default function AlertsPage() {
       setSubscribed(false);
       await refresh("alerts");
       toast("이 폰 알림을 껐어요", "wink");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    try {
+      const endpoint = await resetPush();
+      if (endpoint) await store().removePushSubscription(endpoint).catch(() => {});
+      setSubscribed(false);
+      await refresh("alerts");
+      toast("초기화했어요. 앱을 완전히 닫았다 다시 열고 ‘이 폰에서 알림 받기’를 눌러 주세요", "wink");
     } finally {
       setBusy(false);
     }
@@ -151,6 +164,11 @@ export default function AlertsPage() {
             <p className="text-xs text-ink-soft">
               알림 받는 기기: 내 {st.myDevices}대 · 가게 전체 {st.allDevices}대
             </p>
+          )}
+          {support === "ok" && (
+            <button type="button" className="btn-ghost btn-sm w-full text-xs text-ink-faint" disabled={busy} onClick={() => void reset()}>
+              테스트 알림이 안 오면: 이 폰 알림 초기화
+            </button>
           )}
         </section>
 

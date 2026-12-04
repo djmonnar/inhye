@@ -81,6 +81,18 @@ export async function subscribePush(vapidPublicKey: string): Promise<PushSubscri
   return sub.toJSON();
 }
 
+/**
+ * 알림 초기화 — 아이폰에서 알림이 꼬였을 때 (궁중수라간 관리자 화면의 ‘푸시 토큰 초기화’와 같은 방법).
+ * 이 기기 구독을 끊고 서비스 워커를 모두 내려요. 그 뒤 앱을 다시 열고 ‘알림 받기’를 누르면 새로 받아요.
+ */
+export async function resetPush(): Promise<string | null> {
+  const endpoint = await unsubscribePush().catch(() => null);
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister().catch(() => {});
+  }
+  return endpoint;
+}
+
 export async function unsubscribePush(): Promise<string | null> {
   const sub = await currentSubscription();
   if (!sub) return null;
