@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { siteNameFromUrl } from "@/lib/format";
-import { useRefresh } from "@/lib/queries";
+import { useRefresh, useSuppliers } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { KIND_LABEL, kindChoices } from "@/lib/supplierKind";
 import type { Supplier, SupplierInput, SupplierKind } from "@/lib/types";
@@ -80,18 +80,25 @@ function SupplierForm({
     return rest;
   });
   const [busy, setBusy] = useState(false);
+  const { data: suppliers = [] } = useSuppliers();
   const set = <K extends keyof SupplierInput>(k: K, v: SupplierInput[K]) => setF((p) => ({ ...p, [k]: v }));
   const text = (v: string) => (v.trim() ? v.trim() : null);
+  // 이름을 안 적으면 구분 이름 그대로 (남도마켓처럼 따로 적을 게 없는 곳 — 2026-12-06)
+  const autoName = f.kind === "wholesale" ? "도매" : KIND_LABEL[f.kind];
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!f.name.trim()) {
-      toast("구매처 이름을 적어 주세요", "sad");
+    const name = f.name.trim() || autoName;
+    // 이름 없이 넘겼는데 같은 이름 구매처가 이미 있으면 새로 만들지 않고 그걸 써요
+    const same = !supplier && !f.name.trim() ? suppliers.find((s) => s.name.trim() === name) : undefined;
+    if (same) {
+      toast(`‘${same.name}’ 구매처로 연결했어요`, "wink");
+      onSaved(same);
       return;
     }
     setBusy(true);
     try {
-      const saved = await store().saveSupplier({ ...f, name: f.name.trim() }, supplier?.id);
+      const saved = await store().saveSupplier({ ...f, name }, supplier?.id);
       await refresh("suppliers");
       toast(supplier ? "수정했어요" : "구매처를 추가했어요", "wow");
       onSaved(saved);
@@ -109,12 +116,17 @@ function SupplierForm({
         onChange={(v) => set("kind", v)}
         options={kindChoices(supplier?.kind).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
       />
-      <Field label="이름 *">
+      {!supplier && !f.name.trim() && (
+        <button type="submit" className="btn-soft w-full" disabled={busy}>
+          더 안 적고 ‘{autoName}’로 바로 저장
+        </button>
+      )}
+      <Field label="이름" hint={`안 적어도 돼요 — 비워 두면 ‘${autoName}’로 저장해요`}>
         {(id) => (
           <input
             id={id}
             className="input"
-            placeholder="예: 도매꾹, 남대문 OO상가"
+            placeholder={f.kind === "namdo" || f.kind === "band" ? `비워 두면 ‘${autoName}’` : "예: 도매꾹, 남대문 OO상가"}
             value={f.name}
             onChange={(e) => set("name", e.target.value)}
           />
