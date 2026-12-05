@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 20,
+    'version', 21,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -880,6 +880,19 @@ create table if not exists public.sales_alert_state (
   updated_at timestamptz not null default now()
 );
 
+-- v21 (2026-12-05): 같은 10분 확인으로 취소·반품 알림 + 재고 자동 차감
+--   auto_stock     = 켜면 새 결제·취소를 본 뒤 다음 확인 때 그날 판매 합계를 받아 재고에 반영 (매출 알림이 꺼져 있어도 확인은 돌아요)
+--   stock_pending  = 남은 반영 횟수, stock_days = 오늘 말고도 다시 받을 날(취소·반품이 있던 날 등)
+--   cancel_seen    = 이미 알린 취소·반품 영수증 (null = 아직 안 훑음 → 처음엔 알리지 않고 적기만)
+--   sweep_day      = 지난 7일 취소를 마지막으로 살펴본 날 (하루 한 번)
+alter table public.sales_alert_state add column if not exists auto_stock boolean not null default false;
+alter table public.sales_alert_state add column if not exists stock_pending integer not null default 0;
+alter table public.sales_alert_state add column if not exists stock_days jsonb not null default '[]'::jsonb;
+alter table public.sales_alert_state add column if not exists cancel_seen jsonb;
+alter table public.sales_alert_state add column if not exists sweep_day text;
+alter table public.sales_alert_state add column if not exists last_stock_at timestamptz;
+alter table public.sales_alert_state add column if not exists last_stock_error text;
+
 alter table public.push_subscriptions enable row level security;
 alter table public.sales_alert_state enable row level security;
 revoke all on public.push_subscriptions, public.sales_alert_state from anon, authenticated;
@@ -904,7 +917,7 @@ begin
         timeout_milliseconds := 25000
       )
       from public.sales_alert_state s
-      where s.enabled and s.token is not null and s.app_url is not null
+      where (s.enabled or s.auto_stock) and s.token is not null and s.app_url is not null
     $cmd$
   );
 exception when others then

@@ -6,6 +6,7 @@ import { cleanBarcodeInput, nextStoreBarcodes, STORE_CODE_LENGTHS, storeCodeLike
 import { blobToDataUrl } from "../image";
 import { loginEmail, setRemember, supabase } from "../supabase";
 import type {
+  AutoStockStatus,
   AlertStatus,
   BarcodeIssue,
   LabelDesign,
@@ -584,6 +585,10 @@ export function createSupabaseStore(): DataStore {
 
     async posSync(from) {
       return api<PosSyncResult>("/api/pos/sync", "POST", from ? { from } : {});
+    },
+
+    async setAutoStock(on) {
+      return api<AutoStockStatus>("/api/pos/auto", "POST", { on });
     },
 
     async posLive(day) {

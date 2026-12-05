@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DayNav } from "@/components/DayNav";
 import { useAuth, useToast } from "@/components/providers";
-import { EmptyState, Loading, PageHeader, ProductThumb } from "@/components/ui";
+import { EmptyState, Loading, PageHeader, ProductThumb, Toggle } from "@/components/ui";
 import { IS_DEMO } from "@/lib/config";
 import { kstToday, shiftDay } from "@/lib/day";
 import { num, relTime, shortDate, won } from "@/lib/format";
@@ -191,6 +191,7 @@ export default function SalesPage() {
   const { data: status } = usePosStatus();
   const { data: products = [] } = useProducts();
   const [syncing, setSyncing] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [today] = useState(kstToday);
   const [fromDay, setFromDay] = useState(today);
 
@@ -239,7 +240,9 @@ export default function SalesPage() {
       const r = await store().posSync(connected ? undefined : fromDay);
       await refresh("pos", "products", "moves");
       toast(
-        `${r.days?.length ?? 1}일치 ${r.fetched}개 상품 · 재고 반영 ${r.applied}건${r.linked ? ` · 이름으로 코드 연결 ${r.linked}개` : ""}${r.created ? ` · 앱에 자동 등록 ${r.created}개` : ""}${r.followed ? ` · 판매가·이름 맞춤 ${r.followed}개` : ""}`,
+        `${r.days?.length ?? 1}일치 ${r.fetched}개 상품 · 재고 반영 ${r.applied}건${r.linked ? ` · 이름으로 코드 연결 ${r.linked}개` : ""}${r.created ? ` · 앱에 자동 등록 ${r.created}개` : ""}${r.followed ? ` · 판매가·이름 맞춤 ${r.followed}개` : ""}${
+          !connected && auto?.ready && !auto.on ? " · 이제 ‘자동으로 재고 빼기’를 켜 보세요" : ""
+        }`,
         "wow",
       );
     } catch (e) {
@@ -250,6 +253,21 @@ export default function SalesPage() {
     }
   }
 
+  /** 재고 자동 차감 켜기·끄기 (관리자) */
+  async function setAuto(on: boolean) {
+    setAutoBusy(true);
+    try {
+      await store().setAutoStock(on);
+      await refresh("pos");
+      toast(on ? "켰어요! 10분 안에 오늘 판매부터 재고에서 빼요" : "껐어요. 이제 ‘지금 가져오기’를 눌러야 재고가 빠져요", on ? "wow" : "sleep");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "바꾸지 못했어요", "sad");
+    } finally {
+      setAutoBusy(false);
+    }
+  }
+
+  const auto = status?.auto;
   const keysReady = Boolean(status?.apiKey);
   const ready = keysReady && Boolean(status?.serviceKey);
   const lastRun = runs[0];
@@ -308,13 +326,48 @@ export default function SalesPage() {
               title="3. 첫 가져오기로 연결 확인"
               desc={
                 connected
-                  ? "연결됐어요. 매일 가져오면 팔린 만큼 재고가 빠져요."
+                  ? auto?.on
+                    ? "연결됐어요."
+                    : "연결됐어요. 가져올 때마다 팔린 만큼 재고가 빠져요."
                   : keysReady
                     ? "처음엔 아래에서 고른 날부터 판매를 받아 재고를 빼요. 앱에 실제 재고를 넣은 날을 골라 주세요 (그 전 판매는 안 빠져요). 판매 후 최대 10분 뒤에 잡혀요."
                     : "키를 저장하면 눌러서 확인할 수 있어요."
               }
             />
+            {(IS_DEMO || connected || auto?.on) && auto && (
+              <Step
+                done={auto.on}
+                title="4. 자동으로 재고 빼기"
+                desc={
+                  !auto.ready ? (
+                    <>
+                      DB 업데이트(v21)가 필요해요.{" "}
+                      <Link href="/setup" className="font-semibold text-berry-600 underline">
+                        설정 화면
+                      </Link>
+                      에서 ‘앱에서 바로 실행’을 눌러 주세요.
+                    </>
+                  ) : auto.on ? (
+                    <>
+                      10분마다 빅솔론을 확인해서 팔린 만큼 재고에서 빼고, 취소·반품은 되돌려요. 팔리고 10~20분 뒤에 반영돼요.
+                      <span className={`mt-0.5 block ${auto.lastError ? "text-danger" : ""}`}>
+                        {auto.lastError
+                          ? `못 했어요: ${auto.lastError}`
+                          : `${auto.checkedAt ? `마지막 확인 ${relTime(auto.checkedAt)}` : "곧 처음 확인해요"}${auto.lastAt ? ` · 재고 반영 ${relTime(auto.lastAt)}` : ""}`}
+                      </span>
+                    </>
+                  ) : (
+                    "켜면 ‘지금 가져오기’를 안 눌러도 돼요. 10분마다 확인해서 팔린 만큼 재고에서 빼고, 재고가 얼마 안 남으면 알려 줘요."
+                  )
+                }
+              />
+            )}
           </ol>
+          {user?.role === "admin" && auto?.ready && (IS_DEMO || connected || auto.on) && (
+            <div className={`mt-3 rounded-2xl bg-cream px-3 py-1.5 ${autoBusy ? "pointer-events-none opacity-60" : ""}`}>
+              <Toggle checked={auto.on} onChange={setAuto} label="자동으로 재고 빼기" desc={auto.on ? "켜져 있어요 · 10분마다" : "꺼져 있어요"} />
+            </div>
+          )}
           {user?.role === "admin" && !connected && (
             <label className="mt-4 block rounded-2xl bg-cream p-3">
               <span className="block font-cute text-[15px]">어느 날 판매부터 재고를 뺄까요?</span>
@@ -333,7 +386,8 @@ export default function SalesPage() {
           )}
           {user?.role === "admin" && (
             <button type="button" className="btn-primary mt-4 w-full" disabled={!ready || syncing} onClick={sync}>
-              <RefreshCw size={18} className={syncing ? "animate-spin" : ""} /> {syncing ? "가져오는 중..." : "지금 가져오기"}
+              <RefreshCw size={18} className={syncing ? "animate-spin" : ""} />{" "}
+              {syncing ? "가져오는 중..." : connected ? "지금 가져오기" : "이 날부터 가져오기"}
             </button>
           )}
           {lastRun && (

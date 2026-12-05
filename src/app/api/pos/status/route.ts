@@ -1,4 +1,5 @@
 import { hasServiceKey, json, requireMember } from "@/lib/server/admin";
+import { autoStockStatus } from "@/lib/server/alerts";
 import { bixolonStatus } from "@/lib/server/bixolon";
 import { goodsLoginReady } from "@/lib/server/bixolon-admin";
 
@@ -11,5 +12,6 @@ export async function GET(req: Request) {
   }
   const caller = await requireMember(req);
   if (caller instanceof Response) return caller;
-  return json({ serviceKey: true, ...bixolonStatus(), goodsLogin: goodsLoginReady() });
+  const auto = await autoStockStatus().catch(() => undefined);
+  return json({ serviceKey: true, ...bixolonStatus(), goodsLogin: goodsLoginReady(), auto });
 }

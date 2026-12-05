@@ -404,6 +404,20 @@ export interface PosStatus {
   adapterReady: boolean;
   /** 빅솔론 관리자 사이트 아이디·비밀번호가 있어 상품 엑셀을 바로 받을 수 있는지 (2026-12-05) */
   goodsLogin?: boolean;
+  /** 재고 자동 차감 (스키마 v21) */
+  auto?: AutoStockStatus;
+}
+
+/** 재고 자동 차감 — 10분마다 빅솔론 판매를 확인해 재고에 반영 (스키마 v21, 2026-12-05) */
+export interface AutoStockStatus {
+  /** v21 칸이 있는지 */
+  ready: boolean;
+  on: boolean;
+  /** 마지막으로 빅솔론을 확인한 시각 (10분마다) */
+  checkedAt: string | null;
+  /** 마지막으로 재고에 반영한 시각 */
+  lastAt: string | null;
+  lastError: string | null;
 }
 
 /** 빅솔론에서 바로 받아 본 하루치 상품별 판매 (저장 안 함) */

@@ -1,5 +1,6 @@
 import { adminClient } from "./admin";
 import { AUTO_TAG, needsKioskSync } from "../format";
+import { pickStockDrops, type StockDrop } from "../salesAlert";
 import { fetchBixolonDay, PosNotReady, type PosSaleLine } from "./bixolon";
 
 export interface PosSyncResult {
@@ -45,21 +46,59 @@ function daysBetween(from: string, to: string): string[] {
   return out;
 }
 
+export interface IngestOpts {
+  /**
+   * 조용히 — 재고가 실제로 바뀌었을 때만 실행 기록을 남겨요 (10분마다 자동 확인이 기록을 가득 채우지 않게).
+   * 실패는 던지기만 해요 (부른 쪽이 따로 적어요).
+   */
+  quiet?: boolean;
+  /**
+   * 영수증으로 ‘그날 결제가 하나도 없다’는 걸 확인한 날 — 빅솔론 합계가 빈 목록으로 와도 믿고 그날 판매를 0으로 돌려요.
+   * (확인 못 한 날의 빈 응답은 잠깐의 오류일 수 있어서 건드리지 않아요.)
+   */
+  noSaleDays?: Set<string>;
+}
+
+/**
+ * 받아 온 날인데 이번 응답에서 사라진 상품 = 전부 취소·반품된 판매 → 수량 0으로 (apply_pos_sales가 재고를 되돌려요).
+ * 빅솔론 합계는 팔린 상품만 줘서, 하나 팔고 취소하면 그 줄이 통째로 없어져요.
+ */
+async function zeroMissing(db: ReturnType<typeof adminClient>, source: string, lines: PosSaleLine[], days: string[], noSaleDays?: Set<string>) {
+  const got = new Set(lines.map((l) => l.external_id));
+  const daysWithLines = new Set(lines.map((l) => l.external_id.split(":")[1]));
+  let zeroed = 0;
+  for (const day of days) {
+    if (!daysWithLines.has(day) && !noSaleDays?.has(day)) continue;
+    const { data, error } = await db
+      .from("pos_sales")
+      .select("id, external_id")
+      .eq("source", source)
+      .like("external_id", `goods:${day}:%`)
+      .neq("qty", 0);
+    if (error) throw dbError(error);
+    const gone = (data ?? []).filter((r) => !got.has(r.external_id as string)).map((r) => r.id as string);
+    for (const part of chunk(gone, 200)) {
+      const { error: e } = await db.from("pos_sales").update({ qty: 0, amount: 0 }).in("id", part);
+      if (e) throw dbError(e);
+      zeroed += part.length;
+    }
+  }
+  return zeroed;
+}
+
 /**
  * 판매 행을 저장(같은 external_id면 수량·금액 갱신)하고 상품 연결 + 재고 차감까지 해요.
  * 실행 기록도 남겨요.
  */
-export async function ingestPosSales(source: string, lines: PosSaleLine[], days: string[]): Promise<PosSyncResult> {
+export async function ingestPosSales(source: string, lines: PosSaleLine[], days: string[], opts: IngestOpts = {}): Promise<PosSyncResult> {
   const db = adminClient();
-  const { data: run } = await db
-    .from("pos_sync_runs")
-    .insert({
-      source,
-      range_from: `${days[0]}T00:00:00+09:00`,
-      range_to: `${days[days.length - 1]}T00:00:00+09:00`,
-    })
-    .select("id")
-    .single();
+  const range = {
+    source,
+    range_from: `${days[0]}T00:00:00+09:00`,
+    range_to: `${days[days.length - 1]}T00:00:00+09:00`,
+  };
+  const started = new Date().toISOString();
+  const { data: run } = opts.quiet ? { data: null } : await db.from("pos_sync_runs").insert(range).select("id").single();
   try {
     let inserted = 0;
     for (const part of chunk(lines, 500)) {
@@ -73,6 +112,7 @@ export async function ingestPosSales(source: string, lines: PosSaleLine[], days:
       if (error) throw dbError(error);
       inserted += data?.length ?? 0;
     }
+    await zeroMissing(db, source, lines, days, opts.noSaleDays);
     const { data: applied, error } = await db.rpc("apply_pos_sales");
     if (error) throw dbError(error);
     const a = (applied ?? {}) as { matched?: number; applied?: number; unmatched?: number };
@@ -83,8 +123,12 @@ export async function ingestPosSales(source: string, lines: PosSaleLine[], days:
       applied: a.applied ?? 0,
       unmatched: a.unmatched ?? 0,
     };
+    const { matched: _matched, ...counts } = result;
+    void _matched;
     if (run) {
-      await db.from("pos_sync_runs").update({ ok: true, finished_at: new Date().toISOString(), ...result }).eq("id", run.id);
+      await db.from("pos_sync_runs").update({ ok: true, finished_at: new Date().toISOString(), ...counts }).eq("id", run.id);
+    } else if (opts.quiet && result.applied > 0) {
+      await db.from("pos_sync_runs").insert({ ...range, started_at: started, ok: true, finished_at: new Date().toISOString(), ...counts });
     }
     return { ...result, days };
   } catch (e) {
@@ -142,14 +186,100 @@ export async function syncBixolon(from?: string): Promise<PosSyncResult> {
 }
 
 /**
+ * 재고를 빼기 시작한 날 = 첫 가져오기 때 고른 날 (없으면 null — 아직 한 번도 안 가져옴).
+ * 자동 확인은 이날보다 앞선 날을 다시 받지 않아요 (재고를 세기 전 판매가 빠지면 안 되니까요).
+ */
+export async function stockStartDay(): Promise<string | null> {
+  const { data, error } = await adminClient()
+    .from("pos_sync_runs")
+    .select("range_from")
+    .eq("source", "bixolon")
+    .eq("ok", true)
+    .not("range_from", "is", null)
+    .order("range_from", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw dbError(error);
+  return data?.range_from ? kstDay(new Date(data.range_from as string)) : null;
+}
+
+/** 마지막으로 성공한 가져오기가 닿은 날 (없으면 null) — 자동 차감을 켤 때 그날부터 어제까지 빠진 날을 메워요 */
+export async function lastSyncedDay(): Promise<string | null> {
+  const { data, error } = await adminClient()
+    .from("pos_sync_runs")
+    .select("range_to")
+    .eq("source", "bixolon")
+    .eq("ok", true)
+    .not("range_to", "is", null)
+    .order("range_to", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw dbError(error);
+  return data?.range_to ? kstDay(new Date(data.range_to as string)) : null;
+}
+
+/** from부터 to 전날까지 (최대 31일) */
+export function daysUntil(from: string, to: string): string[] {
+  return daysBetween(from, to).filter((d) => d < to);
+}
+
+/** 자동 확인(10분마다)용 — 고른 날만 다시 받아 재고에 반영해요. 재고가 바뀌었을 때만 실행 기록을 남겨요 */
+export async function syncBixolonDays(days: string[], noSaleDays?: Set<string>): Promise<PosSyncResult> {
+  const list = [...new Set(days)].sort();
+  return ingestWithLinks(await fetchDays(list), list, { quiet: true, noSaleDays });
+}
+
+/** 지금까지 가장 최근 빅솔론 판매 이동 기록 시각 (DB 시각 그대로 — 서버 시계와 달라도 괜찮게 이걸 기준으로 삼아요) */
+export async function lastSaleMoveAt(): Promise<string | null> {
+  const { data, error } = await adminClient()
+    .from("stock_moves")
+    .select("created_at")
+    .eq("kind", "sale")
+    .eq("created_by_name", "빅솔론")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw dbError(error);
+  return (data?.created_at as string | undefined) ?? null;
+}
+
+/** after(없으면 처음부터) 뒤에 빅솔론 판매로 재고가 빠져서 ‘임박’·‘품절’로 넘어간 상품 (재고 알림용) */
+export async function stockDropsSince(after: string | null): Promise<StockDrop[]> {
+  const db = adminClient();
+  let q = db.from("stock_moves").select("product_id, qty").eq("kind", "sale").eq("created_by_name", "빅솔론");
+  if (after) q = q.gt("created_at", after);
+  const { data: moves, error } = await q.limit(5000);
+  if (error) throw dbError(error);
+  const change = new Map<string, number>();
+  for (const m of moves ?? []) change.set(m.product_id as string, (change.get(m.product_id as string) ?? 0) + (m.qty as number));
+  const ids = [...change.keys()];
+  if (!ids.length) return [];
+  const rows: { name: string; stock_qty: number; safety_stock: number; is_active: boolean; change: number }[] = [];
+  for (const part of chunk(ids, 200)) {
+    const { data, error: e } = await db.from("products").select("id, name, stock_qty, safety_stock, is_active").in("id", part);
+    if (e) throw dbError(e);
+    for (const p of data ?? []) {
+      rows.push({
+        name: p.name as string,
+        stock_qty: p.stock_qty as number,
+        safety_stock: (p.safety_stock as number) ?? 0,
+        is_active: p.is_active as boolean,
+        change: change.get(p.id as string) ?? 0,
+      });
+    }
+  }
+  return pickStockDrops(rows);
+}
+
+/**
  * 이름으로 코드를 먼저 이어 붙이고, 그래도 앱에 없는 빅솔론 상품은 자동 등록한 뒤 저장해요
  * (붙이기·등록이 실패해도 저장은 해요). 그래야 판매가 바로 그 상품 재고에 반영돼요.
  */
-async function ingestWithLinks(lines: PosSaleLine[], days: string[]): Promise<PosSyncResult> {
+async function ingestWithLinks(lines: PosSaleLine[], days: string[], opts: IngestOpts = {}): Promise<PosSyncResult> {
   const linked = await linkCodesByName(lines.map((l) => ({ code: l.product_code, name: l.product_name }))).catch(() => 0);
   const created = await registerUnknownGoods(goodsInfoOf(lines)).catch(() => 0);
   const followed = await followBixolonChanges(lines).catch(() => 0);
-  return { ...(await ingestPosSales("bixolon", lines, days)), linked, created, followed };
+  return { ...(await ingestPosSales("bixolon", lines, days, opts)), linked, created, followed };
 }
 
 const tidyName = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim();

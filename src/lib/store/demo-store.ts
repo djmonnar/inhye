@@ -1,6 +1,7 @@
 import { createStore, get, set } from "idb-keyval";
 import { setRemember, getRemember } from "../supabase";
 import type {
+  AutoStockStatus,
   AlertStatus,
   BarcodeIssue,
   GoodsSyncResult,
@@ -205,6 +206,9 @@ function readUser(): AppUser | null {
 }
 
 let demoGoodsRun: PosSyncRun | null = null;
+/** 체험 모드: 재고 자동 차감 스위치 모양만 (빅솔론에 접속하지 않아요) */
+let demoAutoStock = false;
+const demoAuto = (): AutoStockStatus => ({ ready: true, on: demoAutoStock, checkedAt: null, lastAt: null, lastError: null });
 /** 체험 모드는 빅솔론 사진을 안 받아요 — 화면 모양만 보이게 ‘0장’ 기록 */
 let demoPhotoRun: PosSyncRun | null = null;
 
@@ -656,7 +660,7 @@ export function createDemoStore(): DataStore {
     },
 
     async posStatus() {
-      return { demo: true, serviceKey: false, apiKey: false, apiBase: false, adapterReady: false, goodsLogin: true };
+      return { demo: true, serviceKey: false, apiKey: false, apiBase: false, adapterReady: false, goodsLogin: true, auto: demoAuto() };
     },
 
     async syncBixolonGoods() {
@@ -675,6 +679,11 @@ export function createDemoStore(): DataStore {
 
     async posSync() {
       throw new StoreError("체험 모드에서는 빅솔론 매출을 받을 수 없어요. Supabase를 먼저 연결해 주세요.");
+    },
+
+    async setAutoStock(on) {
+      demoAutoStock = on;
+      return demoAuto();
     },
 
     async posLive(day) {

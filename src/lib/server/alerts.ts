@@ -1,17 +1,24 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import webpush from "web-push";
-import { pickNewSales, salesAlertText, salesTotal } from "../salesAlert";
-import type { AlertStatus } from "../types";
+import { cancelAlertText, cancelDays, isSale, pickCancels, pickNewSales, salesAlertText, salesTotal, stockAlertText } from "../salesAlert";
+import type { AlertStatus, AutoStockStatus, PosReceipt } from "../types";
 import { adminClient } from "./admin";
 import { bixolonStatus, fetchBixolonReceipts } from "./bixolon";
 import { appUrl, loadTokens, sendMemo } from "./kakao";
-import { kstDay } from "./pos";
+import { shiftDay } from "../day";
+import { daysUntil, earliestSyncDay, kstDay, lastSaleMoveAt, lastSyncedDay, stockDropsSince, stockStartDay, syncBixolonDays } from "./pos";
 
 /**
  * 매출 알림 (스키마 v15, 2026-12-04)
  * - Supabase pg_cron이 10분마다 /api/cron/sales 를 불러요 (열쇠 = sales_alert_state.token).
  * - 빅솔론 오늘 영수증에서 처음 보는 결제를 골라 웹 푸시(아이폰은 홈 화면 앱) + (선택) 카톡 ‘나에게 보내기’.
  * - 푸시 열쇠(VAPID)·cron 열쇠는 처음 켤 때 서버가 만들어 이 표에만 둬요 (Vercel 환경변수 설정 없음, 표는 서버만 읽어요).
+ *
+ * 스키마 v21 (2026-12-05) — 같은 10분 확인에 두 가지를 얹어요:
+ * - 취소·반품 알림: 영수증이 VOID·RETURNED로 바뀌면 한 번 알려요. 하루 한 번은 지난 7일도 살펴요(며칠 뒤에 한 반품).
+ * - 재고 자동 차감(auto_stock): 새 결제·취소가 보이면 다음 확인 두 번(약 10분·20분 뒤)에 그날 판매 합계를 받아 재고에 반영해요.
+ *   빅솔론 합계는 판매 후 최대 10분 늦게 잡혀서 바로 받지 않아요. 재고가 임박·품절로 넘어가면 알려요.
+ *   매출 알림이 꺼져 있어도 자동 차감이 켜져 있으면 확인은 돌아요 (알림만 안 보내요).
  */
 
 interface StateRow {
@@ -28,7 +35,25 @@ interface StateRow {
   last_check_at: string | null;
   last_alert_at: string | null;
   last_error: string | null;
+  // ---- 스키마 v21 (없으면 undefined — 그때는 예전처럼 새 결제만 알려요)
+  auto_stock?: boolean;
+  /** 남은 재고 반영 횟수 (새 결제·취소를 보면 2) */
+  stock_pending?: number;
+  /** 오늘 말고도 다시 받을 날 (취소·반품이 있던 날, 자정 넘긴 어제) */
+  stock_days?: string[] | null;
+  /** 이미 알린(본) 취소·반품 영수증 — null이면 아직 한 번도 안 훑음 */
+  cancel_seen?: string[] | null;
+  /** 지난 7일 취소를 마지막으로 살펴본 날 */
+  sweep_day?: string | null;
+  last_stock_at?: string | null;
+  last_stock_error?: string | null;
 }
+
+const hasV21 = (s: StateRow | null): s is StateRow => Boolean(s && "auto_stock" in s);
+/** 며칠 지나서 한 취소·반품을 찾으려고 하루 한 번 살펴보는 날 수 */
+const SWEEP_DAYS = 7;
+/** 새 결제·취소를 본 뒤 재고를 반영하는 횟수 — 다음 확인(약 10분 뒤)과 그다음(약 20분 뒤) */
+const STOCK_PASSES = 2;
 
 export class AlertNotReady extends Error {}
 
@@ -78,9 +103,13 @@ export async function setSalesAlerts(origin: string, patch: { enabled?: boolean;
   if (typeof patch.enabled === "boolean") {
     next.enabled = patch.enabled;
     if (patch.enabled && !s.enabled) {
-      next.baseline_done = false;
-      next.last_check_at = null;
       next.last_error = null;
+      // 자동 재고 차감 때문에 확인이 계속 돌고 있었으면 ‘본 것’이 최신이라 그대로 이어요
+      if (!(hasV21(s) && s.auto_stock)) {
+        next.baseline_done = false;
+        next.last_check_at = null;
+        if (hasV21(s)) next.cancel_seen = null;
+      }
     }
   }
   if (Object.keys(next).length) await patchState(next);
@@ -170,12 +199,35 @@ export async function cronAuthorized(req: Request): Promise<boolean> {
 
 export type PollResult =
   | { skipped: "off" | "too-soon" | "no-bixolon" }
-  | { checked: number; fresh: number; push?: { sent: number; failed: number; removed: number }; kakao?: boolean; error?: string };
+  | {
+      checked: number;
+      fresh: number;
+      cancels?: number;
+      push?: { sent: number; failed: number; removed: number };
+      kakao?: boolean;
+      /** 재고 자동 차감 — 이번에 반영했으면 바뀐 줄 수, 실패했으면 이유 */
+      stock?: { applied: number; days: number; drops: number } | { error: string };
+      error?: string;
+    };
 
-/** 새 결제가 있으면 알려요 (pg_cron이 10분마다) */
+/** 푸시 + (켜져 있으면) 카톡 */
+async function notify(s: StateRow, msg: { title: string; body: string }, path: string, button: string) {
+  const push = await sendPush({ ...msg, url: path });
+  let kakao: boolean | undefined;
+  if (s.kakao) {
+    kakao = await sendMemo(`${msg.title}\n${msg.body}`, `${s.app_url ?? appUrl()}${path}`, button)
+      .then(() => true)
+      .catch(() => false);
+  }
+  return { push, kakao };
+}
+
+/** 새 결제·취소·반품을 알리고, 켜져 있으면 재고도 맞춰요 (pg_cron이 10분마다) */
 export async function pollSales(now = new Date()): Promise<PollResult> {
   const s = await loadAlertState();
-  if (!s?.enabled) return { skipped: "off" };
+  const v21 = hasV21(s);
+  const autoStock = v21 && s.auto_stock === true;
+  if (!s || (!s.enabled && !autoStock)) return { skipped: "off" };
   if (s.last_check_at && now.getTime() - new Date(s.last_check_at).getTime() < MIN_GAP_MS) return { skipped: "too-soon" };
   if (!bixolonStatus().apiKey) {
     await patchState({ last_check_at: now.toISOString(), last_error: "Vercel 환경변수에 BIXOLON_API_KEY가 없어요." });
@@ -187,25 +239,143 @@ export async function pollSales(now = new Date()): Promise<PollResult> {
   const today = kstDay(now);
   try {
     const todays = (await fetchBixolonReceipts(today)).receipts;
-    const prev = s.baseline_done && s.day && s.day !== today ? (await fetchBixolonReceipts(s.day)).receipts : undefined;
+    const rolled = Boolean(s.baseline_done && s.day && s.day !== today);
+    const prev = rolled && s.day ? (await fetchBixolonReceipts(s.day)).receipts : undefined;
     const { fresh, next } = pickNewSales({ day: s.day, seen: s.seen ?? [], baselineDone: s.baseline_done }, today, todays, prev);
-    await patchState({ day: next.day, seen: next.seen, baseline_done: true, last_error: null });
-    if (!fresh.length) return { checked: todays.length, fresh: 0 };
+    const patch: Partial<StateRow> = { day: next.day, seen: next.seen, baseline_done: true, last_error: null };
 
-    const msg = salesAlertText(fresh, salesTotal(todays));
-    const link = `${s.app_url ?? appUrl()}/sales/receipts`;
-    const push = await sendPush({ ...msg, url: "/sales/receipts" });
-    let kakao: boolean | undefined;
-    if (s.kakao) {
-      kakao = await sendMemo(`${msg.title}\n${msg.body}`, link, "매출 보기")
-        .then(() => true)
-        .catch(() => false);
+    // 취소·반품 — 오늘(+자정 넘긴 어제) 영수증, 하루 한 번은 지난 7일도
+    let cancels: PosReceipt[] = [];
+    if (v21) {
+      const seen = s.cancel_seen ?? null;
+      const pool = [...todays, ...(prev ?? [])];
+      let swept = true;
+      if (seen === null || s.sweep_day !== today) {
+        try {
+          pool.push(...(await fetchBixolonReceipts(shiftDay(today, -SWEEP_DAYS), shiftDay(today, -1))).receipts);
+          patch.sweep_day = today;
+        } catch {
+          swept = false; // 다음 확인 때 다시
+        }
+      }
+      // 처음인데 지난 7일을 못 봤으면 미뤄요 (나중에 예전 취소가 한꺼번에 울리지 않게)
+      if (seen !== null || swept) {
+        const c = pickCancels(seen, pool);
+        cancels = c.fresh;
+        patch.cancel_seen = c.next;
+      }
     }
-    await patchState({ last_alert_at: now.toISOString() });
-    return { checked: todays.length, fresh: fresh.length, push, kakao };
+
+    // 재고 자동 차감 예약 — 지금 본 결제·취소는 빅솔론 합계에 아직 없을 수 있어서 다음 확인 때 받아요
+    const due = autoStock && (s.stock_pending ?? 0) > 0;
+    const triggered = autoStock && (fresh.length > 0 || cancels.length > 0 || rolled);
+    const queued = new Set<string>(autoStock ? (s.stock_days ?? []) : []);
+    /** 이번 확인에서 새로 생긴 ‘다시 받을 날’ — 합계가 아직 안 따라왔을 수 있어 다음 확인까지 남겨 둬요 */
+    const added: string[] = [];
+    if (autoStock) {
+      // 자정을 넘겼으면 마지막으로 본 날부터 어제까지 (확인이 며칠 끊겼어도 그 사이 판매를 빠뜨리지 않게)
+      if (rolled && s.day) added.push(...daysUntil(s.day > earliestSyncDay(today) ? s.day : earliestSyncDay(today), today));
+      added.push(...cancelDays(cancels));
+      for (const d of added) queued.add(d);
+      patch.stock_days = [...queued];
+      if (triggered) patch.stock_pending = STOCK_PASSES;
+    }
+    await patchState(patch);
+
+    const out: Extract<PollResult, { checked: number }> = { checked: todays.length, fresh: fresh.length };
+    if (cancels.length) out.cancels = cancels.length;
+
+    if (s.enabled && fresh.length) {
+      const sent = await notify(s, salesAlertText(fresh, salesTotal(todays)), "/sales/receipts", "매출 보기");
+      out.push = sent.push;
+      out.kakao = sent.kakao;
+      await patchState({ last_alert_at: now.toISOString() });
+    }
+    if (s.enabled && cancels.length) {
+      const sent = await notify(s, cancelAlertText(cancels, autoStock), "/sales/receipts", "영수증 보기").catch(() => null);
+      if (sent && !out.push) out.push = sent.push;
+      await patchState({ last_alert_at: now.toISOString() });
+    }
+
+    if (due) {
+      try {
+        const start = await stockStartDay();
+        if (!start) throw new Error("재고를 뺄 첫 날이 아직 없어요. 매출 화면에서 재고를 센 날을 골라 먼저 가져와 주세요.");
+        const from = start > earliestSyncDay(today) ? start : earliestSyncDay(today);
+        const days = [...new Set([today, ...queued])].filter((d) => d >= from && d <= today);
+        // 영수증으로 ‘결제가 하나도 없는 날’을 확인한 날만, 빈 합계를 믿고 0으로 돌려요
+        const noSale = new Set<string>();
+        if (!todays.some(isSale)) noSale.add(today);
+        if (prev && s.day && !prev.some(isSale)) noSale.add(s.day);
+        const before = await lastSaleMoveAt();
+        const r = await syncBixolonDays(days.length ? days : [today], noSale);
+        const left = triggered ? STOCK_PASSES : Math.max(0, (s.stock_pending ?? 0) - 1);
+        await patchState({
+          stock_pending: left,
+          // 전부터 기다리던 날은 방금 받았어요 → 새로 생긴 날만 남겨요 (바쁜 날 같은 날을 계속 다시 받지 않게)
+          stock_days: triggered ? [...new Set(added)] : left > 0 ? [...queued] : [],
+          last_stock_at: new Date().toISOString(),
+          last_stock_error: null,
+        });
+        let drops = 0;
+        if (r.applied > 0 && s.enabled) {
+          const list = await stockDropsSince(before).catch(() => []);
+          drops = list.length;
+          if (drops) await notify(s, stockAlertText(list), "/reorder", "발주 목록 보기").catch(() => null);
+        }
+        out.stock = { applied: r.applied, days: days.length, drops };
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "재고에 반영하지 못했어요.";
+        await patchState({ last_stock_error: message.slice(0, 300) }).catch(() => {});
+        out.stock = { error: message };
+      }
+    }
+    return out;
   } catch (e) {
     const message = e instanceof Error ? e.message : "빅솔론에서 받아오지 못했어요.";
     await patchState({ last_error: message.slice(0, 300) }).catch(() => {});
     return { checked: 0, fresh: 0, error: message };
   }
+}
+
+const NEEDS_V21 = "DB 업데이트(v21)가 필요해요. 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 눌러 주세요.";
+
+/** 재고 자동 차감 상태 (매출 화면) */
+export async function autoStockStatus(): Promise<AutoStockStatus> {
+  const s = await loadAlertState().catch((e) => {
+    if (e instanceof AlertNotReady) return null;
+    throw e;
+  });
+  if (!hasV21(s)) return { ready: false, on: false, checkedAt: null, lastAt: null, lastError: null };
+  return {
+    ready: true,
+    on: s.auto_stock === true,
+    checkedAt: s.last_check_at,
+    lastAt: s.last_stock_at ?? null,
+    lastError: s.last_stock_error ?? s.last_error ?? null,
+  };
+}
+
+/**
+ * 재고 자동 차감 켜기·끄기 (관리자). 켜려면 ‘이 날부터 가져오기’(첫 가져오기)로 재고를 뺄 첫 날이 정해져 있어야 해요.
+ * 켜면 다음 확인(10분 안)에 오늘 판매부터 바로 맞춰요.
+ */
+export async function setAutoStock(origin: string, on: boolean): Promise<AutoStockStatus> {
+  const s = await ensureAlertState(origin);
+  if (!hasV21(s)) throw new AlertNotReady(NEEDS_V21);
+  if (!on) {
+    await patchState({ auto_stock: false, stock_pending: 0, stock_days: [] });
+    return autoStockStatus();
+  }
+  if (!bixolonStatus().apiKey) throw new Error("Vercel 환경변수에 BIXOLON_API_KEY(빅솔론 매장키)를 먼저 넣어 주세요.");
+  if (!(await stockStartDay())) throw new Error("먼저 재고를 센 날을 골라 ‘이 날부터 가져오기’를 한 번 해 주세요.");
+  // 마지막으로 가져온 날부터 어제까지 빠진 날도 다음 확인 때 같이 받아요 (가져온 뒤 며칠 지나서 켜는 경우)
+  const today = kstDay(new Date());
+  const last = await lastSyncedDay();
+  const gap = last && last < today ? daysUntil(last > earliestSyncDay(today) ? last : earliestSyncDay(today), today) : [];
+  const next: Partial<StateRow> = { auto_stock: true, stock_pending: 1, stock_days: gap, last_stock_error: null };
+  // 매출 알림이 꺼져 있었으면 확인이 안 돌고 있었어요 → ‘본 것’을 처음부터 다시
+  if (!s.enabled) Object.assign(next, { baseline_done: false, cancel_seen: null, last_check_at: null, last_error: null });
+  await patchState(next);
+  return autoStockStatus();
 }

@@ -197,14 +197,15 @@ export function normalizeReceipt(o: Obj, i: number): PosReceipt {
 
 const keysOf = (rows: Obj[]) => [...new Set(rows.flatMap((r) => (r && typeof r === "object" ? Object.keys(r) : [])))].sort();
 
-/** 하루치 영수증 (day = 한국 날짜 YYYY-MM-DD). */
+/** 하루치 영수증 (day = 한국 날짜 YYYY-MM-DD). endDay를 주면 그날까지 한 번에 (빅솔론은 최대 31일). */
 export async function fetchBixolonReceipts(
   day: string,
+  endDay: string = day,
 ): Promise<{ receipts: PosReceipt[]; fieldKeys: { receipt: string[]; goods: string[]; payments: string[] } }> {
   const key = env("BIXOLON_API_KEY");
   if (!key) throw new PosNotReady("Vercel 환경변수에 BIXOLON_API_KEY(빅솔론 매장키)를 먼저 넣어 주세요.");
   const base = (env("BIXOLON_API_BASE") || "https://api.bixolon-pos.com").replace(/\/$/, "");
-  const res = await fetch(`${base}/api/external/v2/sales?startDate=${day}&endDate=${day}`, {
+  const res = await fetch(`${base}/api/external/v2/sales?startDate=${day}&endDate=${endDay}`, {
     headers: { accept: "application/json", authorization: key },
     cache: "no-store",
   });
