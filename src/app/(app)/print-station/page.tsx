@@ -21,7 +21,7 @@ import { issueAsProduct } from "@/components/BarcodeMaker";
 import { Mascot } from "@/components/Mascot";
 import { AUTO_KEY, STATION_BEAT_MS, STATION_KEY } from "@/components/PrintStations";
 import { useToast } from "@/components/providers";
-import { PageHeader, ProductThumb, Segmented, Toggle } from "@/components/ui";
+import { ConfirmSheet, PageHeader, ProductThumb, Segmented, Toggle } from "@/components/ui";
 import { APP_NAME, IS_DEMO } from "@/lib/config";
 import { relTime } from "@/lib/format";
 import { j } from "@/lib/josa";
@@ -78,6 +78,11 @@ async function reloadIfNewBuild(): Promise<boolean> {
   }
 }
 
+/** ‘인쇄 중’인데 2분 넘게 안 끝남 — 인쇄 창을 닫았거나 노트북이 꺼졌어요 (claim_print_jobs가 2분 뒤 다시 가져가요) */
+function isStuck(job: PrintJob): boolean {
+  return job.status === "printing" && Boolean(job.claimed_at) && Date.now() - Date.parse(job.claimed_at as string) > 120_000;
+}
+
 /** 대기열 한 줄이 뽑을 것 — 상품, 또는 상품 없이 만든 바코드(v12) */
 function jobTarget(j: PrintJob, products: Map<string, Product>, issues: Map<string, Product>): Product | undefined {
   if (j.product_id) return products.get(j.product_id);
@@ -110,6 +115,7 @@ export default function PrintStationPage() {
   const [batch, setBatch] = useState<PrintItem[]>([]);
   const [batchImages, setBatchImages] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [askCancel, setAskCancel] = useState<null | { job: PrintJob } | { all: true }>(null);
   const [device, setDevice] = useState<USBDevice | null>(null);
   const [usbOk, setUsbOk] = useState(false);
   const busyRef = useRef(false);
@@ -278,7 +284,31 @@ export default function PrintStationPage() {
   }
 
   async function cancel(job: PrintJob) {
-    await store().deletePrintJob(job.id);
+    // ‘인쇄 중’은 노트북이 뽑고 있을 수 있어서 한 번 물어봐요
+    if (job.status === "printing") {
+      setAskCancel({ job });
+      return;
+    }
+    try {
+      await store().deletePrintJob(job.id);
+      toast("인쇄를 취소했어요", "happy");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "취소하지 못했어요", "sad");
+    }
+    void refresh("print-jobs");
+  }
+
+  async function cancelJobs(jobs: PrintJob[]) {
+    let n = 0;
+    for (const job of jobs) {
+      try {
+        await store().deletePrintJob(job.id);
+        n++;
+      } catch {
+        // 이미 끝났거나 지워진 건 넘어가요
+      }
+    }
+    toast(n ? `${n}건 취소했어요` : "취소할 인쇄가 없어요", n ? "happy" : "sad");
     void refresh("print-jobs");
   }
 
@@ -485,7 +515,14 @@ export default function PrintStationPage() {
         </section>
 
         <section className="card p-4">
-          <p className="mb-2 font-cute text-lg">대기열</p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="font-cute text-lg">대기열</p>
+            {pending.length > 1 && (
+              <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => setAskCancel({ all: true })}>
+                <X size={16} /> 모두 취소
+              </button>
+            )}
+          </div>
           {pending.length === 0 ? (
             <p className="py-4 text-center text-sm text-ink-soft">폰에서 ‘📡 노트북으로’ 보내면 여기에 떠요</p>
           ) : (
@@ -500,14 +537,19 @@ export default function PrintStationPage() {
                       <p className="text-xs text-ink-soft">
                         {j.style === "price" ? "이름+가격" : "라벨"} × {j.copies} · {j.requested_by_name || "누군가"} · {relTime(j.created_at)}
                       </p>
+                      {isStuck(j) && (
+                        <p className="text-xs text-butter-700">인쇄가 멈췄어요 — 노트북 인쇄 스테이션이 켜지면 다시 뽑아요. 필요 없으면 취소하세요</p>
+                      )}
                     </div>
-                    {j.status === "printing" ? (
-                      <span className="badge bg-soda-100 text-soda-700">인쇄 중</span>
-                    ) : (
-                      <button type="button" className="p-2 text-ink-faint" aria-label="취소" onClick={() => void cancel(j)}>
-                        <X size={18} />
-                      </button>
-                    )}
+                    {j.status === "printing" &&
+                      (isStuck(j) ? (
+                        <span className="badge bg-butter-100 text-butter-700">멈춤</span>
+                      ) : (
+                        <span className="badge bg-soda-100 text-soda-700">인쇄 중</span>
+                      ))}
+                    <button type="button" className="p-2 text-ink-faint" aria-label="인쇄 취소" onClick={() => void cancel(j)}>
+                      <X size={18} />
+                    </button>
                   </li>
                 );
               })}
@@ -544,6 +586,23 @@ export default function PrintStationPage() {
       </div>
 
       {engine === "browser" && <LabelPrintPortal items={batch} preset={preset} show={show} images={batchImages} />}
+
+      <ConfirmSheet
+        open={askCancel !== null}
+        onClose={() => setAskCancel(null)}
+        danger
+        title={askCancel && "all" in askCancel ? `대기열 ${pending.length}건을 모두 취소할까요?` : "인쇄 중인 라벨을 취소할까요?"}
+        desc={
+          askCancel && "all" in askCancel
+            ? "아직 안 뽑은 라벨이 대기열에서 빠져요. 노트북이 지금 뽑고 있는 건 멈추지 못할 수 있어요."
+            : "대기열에서 빠져요. 노트북이 지금 뽑고 있는 중이면 그 장은 나올 수 있어요."
+        }
+        confirmText="취소하기"
+        onConfirm={async () => {
+          if (!askCancel) return;
+          await cancelJobs("all" in askCancel ? pending : [askCancel.job]);
+        }}
+      />
     </div>
   );
 }

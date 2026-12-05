@@ -251,6 +251,13 @@ export function needsKioskSync(p: Pick<Product, "kiosk_changed_at" | "kiosk_sync
 
 export type StockLevel = "out" | "low" | "ok";
 
+/** 새로 들어온 상품 = 등록한 지 7일 안 (빅솔론 자동 등록·매일 맞추기로 들어온 것도) */
+export const NEW_DAYS = 7;
+export function isNewProduct(p: Pick<Product, "created_at">, now: number): boolean {
+  const t = Date.parse(p.created_at);
+  return Number.isFinite(t) && t <= now + 60_000 && now - t < NEW_DAYS * 86_400_000;
+}
+
 export function stockLevel(p: Pick<Product, "stock_qty" | "safety_stock">): StockLevel {
   if (p.stock_qty <= 0) return "out";
   if (p.safety_stock > 0 && p.stock_qty <= p.safety_stock) return "low";

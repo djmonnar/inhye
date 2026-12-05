@@ -31,6 +31,7 @@ import {
   Loading,
   PageHeader,
   ProductThumb,
+  NewBadge,
   StockBadge,
 } from "@/components/ui";
 import { toInput } from "@/components/ProductForm";
@@ -138,6 +139,7 @@ export default function ProductDetailPage() {
           )}
           <div className="space-y-2 p-4">
             <div className="flex flex-wrap items-center gap-1.5">
+              <NewBadge product={product} />
               <StockBadge product={product} />
               {!product.is_active && <span className="badge bg-ink/10 text-ink-soft">판매 중지</span>}
               {needsKioskSync(product) && <span className="badge bg-soda-100 text-soda-700">빅솔론 반영 필요</span>}

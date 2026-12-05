@@ -4,7 +4,7 @@ import { ChevronLeft, Minus, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { num, stockLevel } from "@/lib/format";
+import { isNewProduct, NEW_DAYS, num, stockLevel } from "@/lib/format";
 import { store } from "@/lib/store";
 import type { Product } from "@/lib/types";
 import { Mascot, type Mood } from "./Mascot";
@@ -374,6 +374,17 @@ export function ProductThumb({
         </div>
       )}
     </div>
+  );
+}
+
+/** 등록한 지 7일 안 된 상품에 NEW (아니면 아무것도 안 그려요) */
+export function NewBadge({ product, className = "" }: { product: Pick<Product, "created_at">; className?: string }) {
+  const [now] = useState(() => Date.now());
+  if (!isNewProduct(product, now)) return null;
+  return (
+    <span className={`badge bg-berry-500 font-bold tracking-wide text-white ${className}`} title={`등록한 지 ${NEW_DAYS}일 안 된 상품`}>
+      NEW
+    </span>
   );
 }
 

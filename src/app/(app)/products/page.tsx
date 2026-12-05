@@ -4,12 +4,12 @@ import { LayoutGrid, List, Plus, ScanBarcode, Search, Table2, X } from "lucide-r
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { EmptyState, Loading, PageHeader, ProductThumb, StockBadge } from "@/components/ui";
-import { AUTO_TAG, isWebBarcode, margin, needsKioskSync, searchText, stockLevel, won } from "@/lib/format";
+import { EmptyState, Loading, NewBadge, PageHeader, ProductThumb, StockBadge } from "@/components/ui";
+import { AUTO_TAG, isNewProduct, isWebBarcode, margin, NEW_DAYS, needsKioskSync, searchText, stockLevel, won } from "@/lib/format";
 import { useCategories, useProducts, useSupplierMap } from "@/lib/queries";
 import type { Product } from "@/lib/types";
 
-type Status = "all" | "low" | "kiosk" | "inactive" | "nosupplier" | "nophoto" | "webcode" | "auto";
+type Status = "all" | "fresh" | "low" | "kiosk" | "inactive" | "nosupplier" | "nophoto" | "webcode" | "auto";
 type Sort = "new" | "name" | "stock" | "margin" | "price";
 
 const STATUS: { value: Status; label: string }[] = [
@@ -35,6 +35,7 @@ function ProductsList() {
   const supplierId = params.get("sup") ?? "";
   const sort = (params.get("sort") as Sort) || "new";
   const [view, setView] = useState<"list" | "grid">("list");
+  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     try {
@@ -62,6 +63,7 @@ function ProductsList() {
 
   const webCount = useMemo(() => (products ?? []).filter((p) => isWebBarcode(p.barcode)).length, [products]);
   const autoCount = useMemo(() => (products ?? []).filter((p) => p.tags.includes(AUTO_TAG)).length, [products]);
+  const newCount = useMemo(() => (products ?? []).filter((p) => isNewProduct(p, now)).length, [products, now]);
 
   const filtered = useMemo(() => {
     const needle = searchText(q);
@@ -75,6 +77,7 @@ function ProductsList() {
       if (status === "nophoto" && p.image_path) return false;
       if (status === "webcode" && !isWebBarcode(p.barcode)) return false;
       if (status === "auto" && !p.tags.includes(AUTO_TAG)) return false;
+      if (status === "fresh" && !isNewProduct(p, now)) return false;
       if (!needle) return true;
       const sup = p.supplier_id ? suppliers.get(p.supplier_id)?.name : "";
       return searchText(
@@ -90,7 +93,7 @@ function ProductsList() {
     };
     list = [...list].sort(by[sort]);
     return list;
-  }, [products, q, category, supplierId, status, sort, suppliers]);
+  }, [products, q, category, supplierId, status, sort, suppliers, now]);
 
   const supplierList = useMemo(() => [...suppliers.values()].sort((a, b) => a.name.localeCompare(b.name, "ko")), [suppliers]);
 
@@ -149,7 +152,9 @@ function ProductsList() {
         <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
           {/* 바코드에 웹 주소(QR)가 들어간 상품이 있을 때만 보여요 */}
           {[
-            ...STATUS,
+            STATUS[0],
+            ...(newCount ? [{ value: "fresh" as Status, label: `✨ NEW ${newCount} (${NEW_DAYS}일)` }] : []),
+            ...STATUS.slice(1),
             ...(autoCount ? [{ value: "auto" as Status, label: `🆕 빅솔론에서 온 상품 ${autoCount}` }] : []),
             ...(webCount ? [{ value: "webcode" as Status, label: `🔗 바코드 확인 ${webCount}` }] : []),
           ].map((s) => (
@@ -221,6 +226,7 @@ function ProductsList() {
                     {p.supplier_id && suppliers.get(p.supplier_id) ? ` · ${suppliers.get(p.supplier_id)?.name}` : ""}
                   </p>
                   <div className="mt-1 flex items-center gap-1">
+                    <NewBadge product={p} />
                     <StockBadge product={p} />
                     {needsKioskSync(p) && <span className="badge bg-soda-100 text-soda-700">빅솔론</span>}
                   </div>
@@ -241,8 +247,9 @@ function ProductsList() {
         <ul className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {filtered.map((p) => (
             <li key={p.id}>
-              <Link href={`/products/${p.id}`} className="card block overflow-hidden transition active:scale-[0.98]">
+              <Link href={`/products/${p.id}`} className="card relative block overflow-hidden transition active:scale-[0.98]">
                 <ProductThumb product={p} className="aspect-square w-full" frame="border-b-2" />
+                <NewBadge product={p} className="absolute left-2 top-2 shadow" />
                 <div className="p-2.5">
                   <p className="truncate text-sm font-semibold">{p.name}</p>
                   <div className="mt-1 flex items-center justify-between gap-1">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { BarcodeMaker, ISSUE_PREFIX, isIssueItem, issueAsProduct } from "@/components/BarcodeMaker";
+import { BarcodeMaker, ISSUE_PREFIX, isIssueItem, issueAsProduct, issueMatches } from "@/components/BarcodeMaker";
 import { LabelDesigner, type DesignStatus } from "@/components/LabelDesigner";
 import { StationPicker, useSendStation } from "@/components/PrintStations";
 import { BrowserFitPanel, LabelFace, LabelPrintPortal, PresetPicker, buildUsbJobs, labelKey, printNow, readPref, renderLabelImages, usePrintSettings, UsbSettingsPanel, writePref } from "@/components/labels";
@@ -111,8 +111,11 @@ function LabelsInner() {
   const total = selected.reduce((n, p) => n + copies[p.id], 0);
   const results = useMemo(() => {
     const needle = searchText(q);
-    return products.filter((p) => !needle || searchText(p.name, p.barcode, p.category).includes(needle)).slice(0, 60);
-  }, [products, q]);
+    const found = products.filter((p) => !needle || searchText(p.name, p.barcode, p.category).includes(needle)).slice(0, 60);
+    // 찾을 땐 상품 없이 만든 바코드도 같이 보여요
+    if (!needle) return found;
+    return [...found, ...issues.filter((i) => issueMatches(i, needle)).slice(0, 20).map(issueAsProduct)];
+  }, [products, issues, q]);
   const previewKey = selected.map((p) => `${p.id}:${p.name}:${p.barcode}:${p.sale_price}`).join("|");
 
   // 미리보기는 어느 방법이든 프린터로 가는 그림 그대로 (글꼴·글자 크기 포함)
@@ -393,7 +396,7 @@ function LabelsInner() {
           <p className="mb-2 font-cute">상품 고르기</p>
           <div className="relative mb-2">
             <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" />
-            <input className="input pl-10" type="search" placeholder="상품 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input pl-10" type="search" placeholder="상품 · 만든 바코드 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <ul className="divide-y-2 divide-dashed divide-line">
             {results.map((p) => {
@@ -402,7 +405,10 @@ function LabelsInner() {
                 <li key={p.id} className="flex items-center gap-3 py-2">
                   <ProductThumb product={p} className="h-11 w-11" frame="rounded-xl border-2" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{p.name}</p>
+                    <p className="truncate text-sm font-semibold">
+                      {isIssueItem(p) && <span className="badge mr-1 bg-butter-100 text-butter-700">만든 바코드</span>}
+                      {p.name || "(이름 없음)"}
+                    </p>
                     <p className="font-mono text-xs text-ink-faint">{p.barcode ?? "바코드 없음"}</p>
                   </div>
                   {n > 0 ? (

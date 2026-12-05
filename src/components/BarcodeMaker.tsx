@@ -1,11 +1,11 @@
 "use client";
 
-import { Copy, Minus, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Copy, Minus, Plus, Search, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { readPref, writePref } from "@/components/labels";
 import { useAuth, useToast } from "@/components/providers";
 import { MoneyInput } from "@/components/ui";
-import { cleanBarcodeInput, shortDate, STORE_CODE_LENGTHS, won, type StoreCodeLength } from "@/lib/format";
+import { cleanBarcodeInput, searchText, shortDate, STORE_CODE_LENGTHS, won, type StoreCodeLength } from "@/lib/format";
 import { useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
 import type { BarcodeIssue, Product } from "@/lib/types";
@@ -48,6 +48,11 @@ export function issueAsProduct(i: BarcodeIssue): Product {
   };
 }
 
+/** 만든 바코드 찾기 — 이름·번호·가격(숫자만 쳐도 돼요) */
+export function issueMatches(i: BarcodeIssue, needle: string): boolean {
+  return !needle || searchText(i.name, i.code, i.price ? String(i.price) : null).includes(needle);
+}
+
 /**
  * 상품 등록 없이 매장용 바코드(200…)만 만들어 라벨로 뽑아요 — 빅솔론에 상품을 먼저 등록할 때.
  * 만든 번호는 DB에 남겨서(barcode_issues, v10) 나중에 다른 상품이 같은 번호를 받지 않아요.
@@ -84,6 +89,10 @@ export function BarcodeMaker({
   const [each, setEach] = useState(1);
   const [last, setLast] = useState<BarcodeIssue[]>([]);
   const [showAll, setShowAll] = useState(false);
+  /** 만든 바코드 찾기 · 담은 것만 · 정리(지우기) 모드 */
+  const [find, setFind] = useState("");
+  const [onlyPicked, setOnlyPicked] = useState(false);
+  const [tidy, setTidy] = useState(false);
 
   const key = (i: BarcodeIssue) => `${ISSUE_PREFIX}${i.id}`;
   const setN = (i: BarcodeIssue, n: number) => setCopies((c) => ({ ...c, [key(i)]: Math.max(0, Math.min(500, n)) }));
@@ -147,148 +156,213 @@ export function BarcodeMaker({
     }
   }
 
-  const list = showAll ? issues : issues.slice(0, 5);
+  const needle = searchText(find);
+  const picked = issues.filter((i) => (copies[key(i)] ?? 0) > 0);
+  const matched = issues.filter((i) => (!onlyPicked || (copies[key(i)] ?? 0) > 0) && issueMatches(i, needle));
+  const filtering = Boolean(needle) || onlyPicked;
+  const list = filtering || showAll ? matched : matched.slice(0, 5);
 
   return (
-    <section className="card space-y-3 p-4">
-      <div>
-        <p className="font-cute text-lg">🆕 상품 없이 바코드만 만들기</p>
-        <p className="text-xs text-ink-soft">
-          빅솔론에 상품을 등록하기 전에 바코드부터 만들어 붙일 때 써요. 만든 번호는 기록해 둬서 다른 상품과 겹치지 않아요. 이름 · 가격은 라벨에 찍을 글이라 비워도 돼요.
-        </p>
-      </div>
-      <div className="grid grid-cols-[1fr_8.5rem] gap-2">
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 (선택)" aria-label="라벨에 찍을 이름" maxLength={40} />
-        <MoneyInput value={price} onChange={setPrice} placeholder="가격 (선택)" />
-      </div>
-      <div className="flex gap-1.5">
-        <button type="button" className="chip" data-on={mode === "auto"} onClick={() => setMode("auto")}>
-          자동 번호
-        </button>
-        <button type="button" className="chip" data-on={mode === "custom"} onClick={() => setMode("custom")}>
-          번호 직접 정하기
-        </button>
-      </div>
-      {mode === "custom" ? (
+    <>
+      <section className="card space-y-3 p-4">
         <div>
-          <input
-            className="input font-mono"
-            value={customCode}
-            onChange={(e) => setCustomCode(e.target.value)}
-            placeholder="바코드 번호 (숫자·영문 3~30자)"
-            aria-label="바코드 번호 직접 입력"
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={30}
-          />
-          <p className={`mt-1 text-xs ${customCode && !customOk ? "text-danger" : "text-ink-faint"}`}>
-            {customCode && !customOk
-              ? "숫자·영문(그리고 -)으로 3~30자만 돼요"
-              : "13자리 매장용(200…)이 아니면 일반 바코드(CODE128)로 그려요. 이미 있는 상품 바코드와 같으면 안 돼요."}
+          <p className="font-cute text-lg">🆕 상품 없이 바코드만 만들기</p>
+          <p className="text-xs text-ink-soft">
+            빅솔론에 상품을 등록하기 전에 바코드부터 만들어 붙일 때 써요. 만든 번호는 기록해 둬서 다른 상품과 겹치지 않아요. 이름 · 가격은 라벨에 찍을 글이라 비워도 돼요.
           </p>
         </div>
-      ) : (
-        <>
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm">번호 자릿수</span>
-              <div className="flex gap-1.5">
-                {STORE_CODE_LENGTHS.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className="chip"
-                    data-on={len === n}
-                    onClick={() => {
-                      setLen(n);
-                      writePref("popo.barcodeLength", String(n));
-                    }}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="mt-1 text-xs text-ink-faint">{LEN_HINT[len]}</p>
-          </div>
-          <Stepper label="몇 개 만들까요 (번호 각각 다르게)" value={count} min={1} max={50} onChange={setCount} />
-        </>
-      )}
-      <Stepper label="한 개당 몇 장 뽑을까요" value={each} min={1} max={100} onChange={setEach} />
-
-      <button type="button" className="btn-primary w-full" disabled={busy || !customOk || (mode === "custom" && !customCode.trim())} onClick={make}>
-        <Sparkles size={18} />{" "}
-        {busy
-          ? "만드는 중..."
-          : mode === "custom"
-            ? `이 번호로 만들기 · ${each}장`
-            : `새 바코드 ${count}개 만들기 · 모두 ${count * each}장`}
-      </button>
-
-      {last.length > 0 && (
-        <div className="rounded-2xl bg-matcha-100 p-3 text-center text-matcha-700">
-          <p className="text-xs">
-            새 바코드 {last.length}개{last[0].name ? ` · ${last[0].name}` : ""}
-          </p>
-          {last.length === 1 ? (
-            <p className="font-mono text-2xl tracking-wider text-ink">{last[0].code}</p>
-          ) : (
-            <p className="font-mono text-base text-ink">
-              {last[0].code} ~ {last[last.length - 1].code}
-            </p>
-          )}
-          <button type="button" className="btn-soft btn-sm mt-1" onClick={() => copy(last.map((i) => i.code).join("\n"))}>
-            <Copy size={14} /> {last.length === 1 ? "번호 복사" : "번호 모두 복사"}
+        <div className="grid grid-cols-[1fr_8.5rem] gap-2">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 (선택)" aria-label="라벨에 찍을 이름" maxLength={40} />
+          <MoneyInput value={price} onChange={setPrice} placeholder="가격 (선택)" />
+        </div>
+        <div className="flex gap-1.5">
+          <button type="button" className="chip" data-on={mode === "auto"} onClick={() => setMode("auto")}>
+            자동 번호
+          </button>
+          <button type="button" className="chip" data-on={mode === "custom"} onClick={() => setMode("custom")}>
+            번호 직접 정하기
           </button>
         </div>
-      )}
+        {mode === "custom" ? (
+          <div>
+            <input
+              className="input font-mono"
+              value={customCode}
+              onChange={(e) => setCustomCode(e.target.value)}
+              placeholder="바코드 번호 (숫자·영문 3~30자)"
+              aria-label="바코드 번호 직접 입력"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={30}
+            />
+            <p className={`mt-1 text-xs ${customCode && !customOk ? "text-danger" : "text-ink-faint"}`}>
+              {customCode && !customOk
+                ? "숫자·영문(그리고 -)으로 3~30자만 돼요"
+                : "13자리 매장용(200…)이 아니면 일반 바코드(CODE128)로 그려요. 이미 있는 상품 바코드와 같으면 안 돼요."}
+            </p>
+          </div>
+        ) : (
+          <>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm">번호 자릿수</span>
+                <div className="flex gap-1.5">
+                  {STORE_CODE_LENGTHS.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className="chip"
+                      data-on={len === n}
+                      onClick={() => {
+                        setLen(n);
+                        writePref("popo.barcodeLength", String(n));
+                      }}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-ink-faint">{LEN_HINT[len]}</p>
+            </div>
+            <Stepper label="몇 개 만들까요 (번호 각각 다르게)" value={count} min={1} max={50} onChange={setCount} />
+          </>
+        )}
+        <Stepper label="한 개당 몇 장 뽑을까요" value={each} min={1} max={100} onChange={setEach} />
+
+        <button type="button" className="btn-primary w-full" disabled={busy || !customOk || (mode === "custom" && !customCode.trim())} onClick={make}>
+          <Sparkles size={18} />{" "}
+          {busy
+            ? "만드는 중..."
+            : mode === "custom"
+              ? `이 번호로 만들기 · ${each}장`
+              : `새 바코드 ${count}개 만들기 · 모두 ${count * each}장`}
+        </button>
+
+        {last.length > 0 && (
+          <div className="rounded-2xl bg-matcha-100 p-3 text-center text-matcha-700">
+            <p className="text-xs">
+              새 바코드 {last.length}개{last[0].name ? ` · ${last[0].name}` : ""}
+            </p>
+            {last.length === 1 ? (
+              <p className="font-mono text-2xl tracking-wider text-ink">{last[0].code}</p>
+            ) : (
+              <p className="font-mono text-base text-ink">
+                {last[0].code} ~ {last[last.length - 1].code}
+              </p>
+            )}
+            <button type="button" className="btn-soft btn-sm mt-1" onClick={() => copy(last.map((i) => i.code).join("\n"))}>
+              <Copy size={14} /> {last.length === 1 ? "번호 복사" : "번호 모두 복사"}
+            </button>
+          </div>
+        )}
+      </section>
 
       {issues.length > 0 && (
-        <div>
-          <p className="mb-1 text-sm font-semibold">최근 만든 바코드 {issues.length}개</p>
-          <ul className="divide-y-2 divide-dashed divide-line">
-            {list.map((i) => {
-              const n = copies[key(i)] ?? 0;
-              return (
-                <li key={i.id} className="flex items-center gap-2 py-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm">
-                      {i.name || <span className="text-ink-faint">(이름 없음)</span>}
-                      {i.price ? <span className="ml-1 text-xs text-ink-soft">{won(i.price)}</span> : null}
-                    </p>
-                    <p className="font-mono text-xs text-ink-soft">
-                      {i.code} · {shortDate(i.created_at)}
-                    </p>
-                  </div>
-                  <button type="button" className="btn-ghost btn-sm h-8 w-8 px-0" aria-label={`${i.code} 번호 복사`} onClick={() => copy(i.code)}>
-                    <Copy size={14} />
-                  </button>
-                  {isAdmin && (
-                    <button type="button" className="btn-ghost btn-sm h-8 w-8 px-0 text-ink-faint" aria-label={`${i.code} 지우기`} onClick={() => void hide(i)}>
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                  <div className="flex items-center gap-1">
-                    <button type="button" className="btn-soft btn-sm h-8 w-8 px-0" aria-label="한 장 빼기" disabled={n === 0} onClick={() => setN(i, n - 1)}>
-                      <Minus size={14} />
-                    </button>
-                    <span className="w-6 text-center font-cute">{n}</span>
-                    <button type="button" className="btn-soft btn-sm h-8 w-8 px-0" aria-label="한 장 더하기" onClick={() => setN(i, n + 1)}>
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {issues.length > 5 && (
-            <button type="button" className="btn-ghost btn-sm mt-1 w-full" onClick={() => setShowAll((v) => !v)}>
+        <section className="card space-y-2 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-cute text-lg">만든 바코드 {issues.length}개</p>
+            {isAdmin && (
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setTidy((v) => !v)}>
+                {tidy ? "다 했어요" : "정리하기"}
+              </button>
+            )}
+          </div>
+          <div className="relative">
+            <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" />
+            <input
+              className="input pl-10 pr-10"
+              type="search"
+              placeholder="이름 · 번호 · 가격으로 찾기"
+              aria-label="만든 바코드 찾기"
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+            />
+            {find && (
+              <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-ink-faint" aria-label="찾기 지우기" onClick={() => setFind("")}>
+                <X size={16} />
+              </button>
+            )}
+          </div>
+          {picked.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className="chip" data-on={onlyPicked} onClick={() => setOnlyPicked((v) => !v)}>
+                담은 것만 보기 {picked.length}
+              </button>
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setCopies((c) => {
+                    const next = { ...c };
+                    for (const i of picked) delete next[key(i)];
+                    return next;
+                  });
+                  setOnlyPicked(false);
+                }}
+              >
+                담은 것 비우기
+              </button>
+            </div>
+          )}
+          {tidy && <p className="rounded-2xl bg-butter-100 p-2.5 text-xs text-butter-700">지운 번호는 다시 쓰지 않아요 (이미 붙인 라벨과 겹치지 않게). 목록에서만 빠져요.</p>}
+          {list.length === 0 ? (
+            <p className="py-4 text-center text-sm text-ink-soft">{needle ? `‘${find.trim()}’ 바코드가 없어요` : "담은 바코드가 없어요"}</p>
+          ) : (
+            <ul className="divide-y-2 divide-dashed divide-line">
+              {list.map((i) => {
+                const n = copies[key(i)] ?? 0;
+                return (
+                  <li key={i.id} className="flex items-center gap-2 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="truncate text-[15px] font-semibold">{i.name || <span className="font-normal text-ink-faint">(이름 없음)</span>}</span>
+                        {i.price ? <span className="shrink-0 text-xs text-ink-soft">{won(i.price)}</span> : null}
+                      </p>
+                      {/* 번호를 누르면 복사 — 빅솔론 상품 바코드 칸에 붙여 넣기 */}
+                      <button
+                        type="button"
+                        className="mt-0.5 flex max-w-full items-center gap-1 text-xs text-ink-soft active:text-berry-600"
+                        aria-label={`${i.code} 번호 복사`}
+                        onClick={() => copy(i.code)}
+                      >
+                        <Copy size={12} className="shrink-0" />
+                        <span className="whitespace-nowrap font-mono">{i.code}</span>
+                        <span className="truncate text-ink-faint">· {shortDate(i.created_at)}</span>
+                      </button>
+                    </div>
+                    {tidy ? (
+                      <button type="button" className="btn-soft btn-sm shrink-0 text-danger" aria-label={`${i.code} 지우기`} onClick={() => void hide(i)}>
+                        <Trash2 size={14} /> 지우기
+                      </button>
+                    ) : n > 0 ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button type="button" className="btn-soft btn-sm h-9 w-9 px-0" aria-label="한 장 빼기" onClick={() => setN(i, n - 1)}>
+                          {n === 1 ? <X size={14} /> : <Minus size={14} />}
+                        </button>
+                        <span className="w-7 text-center font-cute tabular-nums">{n}</span>
+                        <button type="button" className="btn-soft btn-sm h-9 w-9 px-0" aria-label="한 장 더하기" onClick={() => setN(i, n + 1)}>
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="chip shrink-0" onClick={() => setN(i, 1)}>
+                        <Plus size={14} /> 1장
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {!filtering && issues.length > 5 && (
+            <button type="button" className="btn-ghost btn-sm w-full" onClick={() => setShowAll((v) => !v)}>
               {showAll ? "접기" : `${issues.length - 5}개 더 보기`}
             </button>
           )}
-        </div>
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
