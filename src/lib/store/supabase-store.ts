@@ -561,6 +561,19 @@ export function createSupabaseStore(): DataStore {
       return api<PosStatus>("/api/pos/status", "GET");
     },
 
+    async bixolonGoodsFile() {
+      const { data } = await sb.auth.getSession();
+      const res = await fetch("/api/pos/goods", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new StoreError(j.error || "빅솔론에서 상품 엑셀을 받지 못했어요.");
+      }
+      return res.blob();
+    },
+
     async posSync(from) {
       return api<PosSyncResult>("/api/pos/sync", "POST", from ? { from } : {});
     },

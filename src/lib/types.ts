@@ -373,6 +373,8 @@ export interface PosStatus {
   apiKey: boolean;
   apiBase: boolean;
   adapterReady: boolean;
+  /** 빅솔론 관리자 사이트 아이디·비밀번호가 있어 상품 엑셀을 바로 받을 수 있는지 (2026-12-05) */
+  goodsLogin?: boolean;
 }
 
 /** 빅솔론에서 바로 받아 본 하루치 상품별 판매 (저장 안 함) */

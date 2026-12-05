@@ -595,7 +595,17 @@ export function createDemoStore(): DataStore {
     },
 
     async posStatus() {
-      return { demo: true, serviceKey: false, apiKey: false, apiBase: false, adapterReady: false };
+      return { demo: true, serviceKey: false, apiKey: false, apiBase: false, adapterReady: false, goodsLogin: true };
+    },
+
+    async bixolonGoodsFile() {
+      // 체험 모드: 빅솔론에 로그인하지 않고, 지금 상품으로 ‘빅솔론에서 받은 것 같은’ 연습용 파일을 만들어요
+      // (한 상품은 빅솔론에서 판매가를 올린 것처럼, 하나는 빅솔론에만 새로 생긴 것처럼).
+      const { buildKioskWorkbook } = await import("../excel");
+      const list = [...(await store.listProducts())].sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      const bumped = list.map((p, i) => (i === 0 ? { ...p, sale_price: p.sale_price + 500 } : p));
+      const extra = { ...list[0], id: "bx-new", name: "빅솔론에서 새로 만든 상품", kiosk_code: "S900001", barcode: null, sale_price: 4500 };
+      return buildKioskWorkbook([...bumped, extra], "cost");
     },
 
     async posSync() {

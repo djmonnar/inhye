@@ -2,7 +2,7 @@ import type { Cell, Workbook } from "exceljs";
 import { actDay } from "./day";
 import { FLOWER_LABEL, groupLabel, type OrderSettle, type Settlement } from "./settle";
 import { KIND_LABEL } from "./supplierKind";
-import { isWebBarcode, normalizeBarcode, parseNum } from "./format";
+import { isWebBarcode, needsKioskSync, normalizeBarcode, parseNum } from "./format";
 import type { BulkProductRow, Order, Product, Supplier } from "./types";
 
 /**
@@ -442,6 +442,23 @@ export interface ImportOptions {
   updateExisting: boolean;
   importCost: boolean;
   importStock: boolean;
+  /**
+   * 빅솔론 파일일 때: 앱에서 고치고 아직 빅솔론에 안 올린 상품(‘반영 필요’)은 값이 다르면 건너뛰기.
+   * 안 그러면 원가표에서 바꾼 판매가 같은 게 빅솔론의 예전 값으로 되돌아가요.
+   */
+  keepAppEdits?: boolean;
+}
+
+/** 빅솔론에서 온 값이 앱 값과 다른 칸이 있는지 (파일에 있는 칸만 비교) */
+function differsFromApp(p: Product, d: BulkProductRow): boolean {
+  const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+  if (norm(d.name) !== norm(p.name)) return true;
+  if (d.category !== undefined && norm(d.category) !== norm(p.category)) return true;
+  if (d.sale_price !== undefined && d.sale_price !== p.sale_price) return true;
+  if (d.is_active !== undefined && d.is_active !== p.is_active) return true;
+  if (d.barcode !== undefined && d.barcode !== (p.barcode ?? undefined)) return true;
+  if (d.cost_price !== undefined && d.cost_price !== p.cost_price) return true;
+  return false;
 }
 
 const yes = (v: string) => /^(y|yes|o|true|1|사용|예|판매)$/i.test(v.trim());
@@ -484,6 +501,9 @@ export function planImport(sheet: ParsedSheet, products: Product[], opts: Import
     if (v.memo) d.memo = v.memo;
     for (const k of ["name_en", "name_zh", "name_ja", "description", "description_en", "description_zh", "description_ja"] as const) {
       if (v[k]) d[k] = v[k];
+    }
+    if (match && opts.keepAppEdits && sheet.isKioskTemplate && needsKioskSync(match) && differsFromApp(match, d)) {
+      return { ...base, status: "error", message: "앱에서 고친 값이 아직 빅솔론에 없어요 — 먼저 빅솔론에 올려 주세요" };
     }
     if (match) d.id = match.id;
     else d.category ??= "기타";

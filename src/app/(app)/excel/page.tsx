@@ -1,9 +1,9 @@
 "use client";
 
-import { Download, FileSpreadsheet, FileUp, Send, ShieldCheck } from "lucide-react";
+import { CloudDownload, Download, FileSpreadsheet, FileUp, Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useToast } from "@/components/providers";
+import { useAuth, useToast } from "@/components/providers";
 import { ConfirmSheet, PageHeader, Segmented, Toggle } from "@/components/ui";
 import {
   buildBackupWorkbook,
@@ -17,7 +17,7 @@ import {
   type UnitPriceMode,
 } from "@/lib/excel";
 import { isWebBarcode, needsKioskSync } from "@/lib/format";
-import { useProducts, useRefresh, useSuppliers } from "@/lib/queries";
+import { usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { emptySupplier } from "@/components/SupplierSheet";
 
@@ -28,6 +28,9 @@ export default function ExcelPage() {
   const refresh = useRefresh();
   const { data: products = [] } = useProducts();
   const { data: suppliers = [] } = useSuppliers();
+  const { user } = useAuth();
+  const { data: pos } = usePosStatus();
+  const isAdmin = user?.role === "admin";
 
   const [scope, setScope] = useState<Scope>("dirty");
   const [unitPrice, setUnitPrice] = useState<UnitPriceMode>("cost");
@@ -37,8 +40,14 @@ export default function ExcelPage() {
   const [file, setFile] = useState<File | null>(null);
   const [sheet, setSheet] = useState<ParsedSheet | null>(null);
   const [parseError, setParseError] = useState("");
-  const [opts, setOpts] = useState<ImportOptions>({ updateExisting: true, importCost: true, importStock: false });
+  const [opts, setOpts] = useState<ImportOptions>({
+    updateExisting: true,
+    importCost: true,
+    importStock: false,
+    keepAppEdits: true,
+  });
   const [importing, setImporting] = useState(false);
+  const [fetching, setFetching] = useState(false);
 
   const dirty = useMemo(() => products.filter(needsKioskSync), [products]);
   const targets = scope === "dirty" ? dirty : scope === "active" ? products.filter((p) => p.is_active) : products;
@@ -97,6 +106,21 @@ export default function ExcelPage() {
       if (!parsed.rows.length) setParseError("상품 줄이 하나도 없어요.");
     } catch (e) {
       setParseError(e instanceof Error ? e.message : "파일을 읽지 못했어요.");
+    }
+  }
+
+  /** 빅솔론 관리자 사이트에서 상품정보 엑셀을 받아 아래 ‘가져오기’ 미리 보기에 그대로 넣어요 (저장은 사장님이 눌러야) */
+  async function fetchFromBixolon() {
+    setFetching(true);
+    try {
+      const blob = await store().bixolonGoodsFile();
+      const f = new File([blob], `빅솔론_상품정보_${stamp()}.xlsx`, { type: blob.type });
+      await onFile(f);
+      toast(pos?.demo ? "체험 모드라 연습용 파일이에요" : "빅솔론 상품 목록을 받았어요 — 아래에서 확인하고 가져오세요", "wow");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "빅솔론에서 받지 못했어요", "sad");
+    } finally {
+      setFetching(false);
     }
   }
 
@@ -209,6 +233,17 @@ export default function ExcelPage() {
               <p className="text-sm text-ink-soft">빅솔론 양식, 이 앱 백업 파일 모두 돼요. 같은 상품은 수정돼요. 빅솔론에서 상품 목록을 내려받아 가져오면 상품 코드도 채워져요.</p>
             </div>
           </div>
+          {isAdmin && pos?.goodsLogin && (
+            <button type="button" className="btn-primary w-full" disabled={fetching || importing} onClick={fetchFromBixolon}>
+              <CloudDownload size={18} /> {fetching ? "빅솔론에서 받는 중..." : "빅솔론에서 바로 받아오기"}
+            </button>
+          )}
+          {isAdmin && pos && !pos.demo && pos.serviceKey && !pos.goodsLogin && (
+            <p className="rounded-2xl bg-cream p-3 text-xs text-ink-soft">
+              💡 Vercel 환경변수에 <b>BIXOLON_LOGIN_ID</b>·<b>BIXOLON_LOGIN_PASSWORD</b>(빅솔론 관리자 사이트 아이디·비밀번호)를
+              넣으면, 엑셀을 내려받지 않아도 버튼 하나로 빅솔론 상품 목록을 받아와요.
+            </p>
+          )}
           <label className="btn-soft w-full cursor-pointer">
             <FileUp size={18} /> {file ? file.name : "엑셀 파일 고르기"}
             <input
@@ -236,6 +271,14 @@ export default function ExcelPage() {
                   onChange={(v) => setOpts((o) => ({ ...o, importCost: v }))}
                   label="‘상품단가/원가’를 원가로 가져오기"
                 />
+                {sheet.isKioskTemplate && (
+                  <Toggle
+                    checked={opts.keepAppEdits ?? true}
+                    onChange={(v) => setOpts((o) => ({ ...o, keepAppEdits: v }))}
+                    label="앱에서 고친 값 지키기"
+                    desc="원가표 등에서 고치고 아직 빅솔론에 안 올린 상품(반영 필요)은 빅솔론 값으로 덮지 않아요"
+                  />
+                )}
                 <Toggle
                   checked={opts.importStock}
                   onChange={(v) => setOpts((o) => ({ ...o, importStock: v }))}
@@ -272,8 +315,10 @@ export default function ExcelPage() {
                     >
                       {r.status === "new" ? "새로" : r.status === "update" ? "수정" : "건너뜀"}
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{r.name || "(이름 없음)"}</span>
-                    {r.message && <span className="truncate text-xs text-danger">{r.message}</span>}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{r.name || "(이름 없음)"}</span>
+                      {r.message && <span className="block text-xs text-danger">{r.message}</span>}
+                    </span>
                   </li>
                 ))}
               </ul>

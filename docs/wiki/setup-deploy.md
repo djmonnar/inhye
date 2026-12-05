@@ -26,6 +26,8 @@
 | `BIXOLON_API_KEY` | **비밀** | 빅솔론 매장키 (ASP 외부 연결 관리 → 연동 키 발급) |
 | `LOGEN_*` | 일부 **비밀** | 로젠택배 API — `LOGEN_SECRET_KEY`·`LOGEN_RELAY_TOKEN`은 비밀. 전체 목록: [logen.md](logen.md) |
 | `BIXOLON_API_BASE` | | (선택) API 주소, 기본 `https://api.bixolon-pos.com` |
+| `BIXOLON_LOGIN_ID` | | (선택) 빅솔론 관리자 사이트 아이디 — 엑셀 화면 ‘빅솔론에서 바로 받아오기’ ([bixolon.md](bixolon.md)) |
+| `BIXOLON_LOGIN_PASSWORD` | **비밀** | (선택) 위 아이디의 비밀번호 (Sensitive) |
 | `NEXT_PUBLIC_SHOP_NAME` | 공개 | (선택) 가게 이름, 기본 포포하우스 |
 | `NEXT_PUBLIC_LOGIN_EMAIL_DOMAIN` | 공개 | (선택) 아이디 로그인용 내부 도메인, 기본 `inhye.local` |
 
