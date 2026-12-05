@@ -38,6 +38,10 @@ export function usePosRuns() {
   return useQuery({ queryKey: ["pos", "runs"], queryFn: () => store().listPosSyncRuns(10) });
 }
 
+export function useLastGoodsSync() {
+  return useQuery({ queryKey: ["pos", "goods-run"], queryFn: () => store().lastGoodsSync(), retry: false });
+}
+
 export function usePosStatus() {
   return useQuery({ queryKey: ["pos", "status"], queryFn: () => store().posStatus(), retry: false });
 }

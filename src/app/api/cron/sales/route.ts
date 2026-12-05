@@ -1,7 +1,10 @@
+import { after } from "next/server";
 import { json } from "@/lib/server/admin";
 import { cronAuthorized, pollSales } from "@/lib/server/alerts";
+import { dailyGoodsSync } from "@/lib/server/goods-sync";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * 매출 알림 확인 — Supabase pg_cron이 10분마다 불러요 (schema.sql ‘popo-sales-alert’).
@@ -9,6 +12,8 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   if (!(await cronAuthorized(req))) return json({ error: "unauthorized" }, 401);
+  // 빅솔론 상품 목록 매일 자동 맞추기도 여기서 챙겨요 (하루 한 번만 — 답은 기다리지 않고 뒤에서)
+  after(() => dailyGoodsSync().catch(() => undefined));
   try {
     return json(await pollSales());
   } catch (e) {

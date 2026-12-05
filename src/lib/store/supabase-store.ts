@@ -28,6 +28,7 @@ import type {
   PosStatus,
   PosSyncResult,
   PosSyncRun,
+  GoodsSyncResult,
   PriceLog,
   PrintJob,
   PrintStation,
@@ -551,6 +552,7 @@ export function createSupabaseStore(): DataStore {
       const { data, error } = await sb
         .from("pos_sync_runs")
         .select("id, source, started_at, finished_at, ok, fetched, inserted, applied, unmatched, error")
+        .eq("source", "bixolon")
         .order("started_at", { ascending: false })
         .limit(limit);
       if (error) fail(error);
@@ -561,17 +563,20 @@ export function createSupabaseStore(): DataStore {
       return api<PosStatus>("/api/pos/status", "GET");
     },
 
-    async bixolonGoodsFile() {
-      const { data } = await sb.auth.getSession();
-      const res = await fetch("/api/pos/goods", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
-      });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new StoreError(j.error || "빅솔론에서 상품 엑셀을 받지 못했어요.");
-      }
-      return res.blob();
+    async syncBixolonGoods() {
+      return api<GoodsSyncResult>("/api/pos/goods", "POST");
+    },
+
+    async lastGoodsSync() {
+      const { data, error } = await sb
+        .from("pos_sync_runs")
+        .select("id, source, started_at, finished_at, ok, fetched, inserted, applied, unmatched, error")
+        .eq("source", "bixolon-goods")
+        .order("started_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) fail(error);
+      return (data as PosSyncRun | null) ?? null;
     },
 
     async posSync(from) {

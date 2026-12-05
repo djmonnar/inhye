@@ -20,13 +20,13 @@
 | `SUPABASE_DB_PASSWORD` | **비밀** | (선택) Supabase DB 비밀번호를 재설정했을 때 새 비밀번호. 연동이 넣은 `POSTGRES_URL` 속 옛 비밀번호 대신 써요(‘앱에서 바로 실행’ 전용) |
 | `OPENAI_API_KEY` | **비밀** | AI 기능 (주문 비서 포함) |
 | `KAKAO_REST_API_KEY` / `KAKAO_CLIENT_SECRET` | **비밀** | 카카오톡 ‘나에게 보내기’ 주문 알림 ([orders-kakao.md](orders-kakao.md)) |
-| `CRON_SECRET` | **비밀** | 매일 아침 알림(Vercel Cron, `vercel.json`) 호출 확인 |
+| `CRON_SECRET` | **비밀** | Vercel 예약 호출 확인 — 매일 아침 주문 알림, 빅솔론 상품 매일 자동 맞추기(`/api/cron/goods`) |
 | `KAKAO_SKILL_SECRET` | **비밀** | 카카오 챗봇 스킬 요청 확인 — 오픈빌더 스킬 헤더 `X-Popo-Key`와 같은 값 ([suppliers-kakao-bot.md](suppliers-kakao-bot.md)) |
 | `OPENAI_MODEL` | | (선택) 모델 바꾸기 |
 | `BIXOLON_API_KEY` | **비밀** | 빅솔론 매장키 (ASP 외부 연결 관리 → 연동 키 발급) |
 | `LOGEN_*` | 일부 **비밀** | 로젠택배 API — `LOGEN_SECRET_KEY`·`LOGEN_RELAY_TOKEN`은 비밀. 전체 목록: [logen.md](logen.md) |
 | `BIXOLON_API_BASE` | | (선택) API 주소, 기본 `https://api.bixolon-pos.com` |
-| `BIXOLON_LOGIN_ID` | | (선택) 빅솔론 관리자 사이트 아이디 — 엑셀 화면 ‘빅솔론에서 바로 받아오기’ ([bixolon.md](bixolon.md)) |
+| `BIXOLON_LOGIN_ID` | | (선택) 빅솔론 관리자 사이트 아이디 — 빅솔론 상품 매일 자동 맞추기 ([bixolon.md](bixolon.md)) |
 | `BIXOLON_LOGIN_PASSWORD` | **비밀** | (선택) 위 아이디의 비밀번호 (Sensitive) |
 | `NEXT_PUBLIC_SHOP_NAME` | 공개 | (선택) 가게 이름, 기본 포포하우스 |
 | `NEXT_PUBLIC_LOGIN_EMAIL_DOMAIN` | 공개 | (선택) 아이디 로그인용 내부 도메인, 기본 `inhye.local` |

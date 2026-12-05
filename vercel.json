@@ -96,6 +96,10 @@
     {
       "path": "/api/cron/orders",
       "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/cron/goods",
+      "schedule": "17 21 * * *"
     }
   ]
 }

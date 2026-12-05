@@ -3,12 +3,14 @@ import { setRemember, getRemember } from "../supabase";
 import type {
   AlertStatus,
   BarcodeIssue,
+  GoodsSyncResult,
   LabelDesign,
   AppUser,
   Order,
   PriceInput,
   PriceLog,
   PrintJob,
+  PosSyncRun,
   PrintStation,
   Product,
   ProductInput,
@@ -201,6 +203,8 @@ function readUser(): AppUser | null {
     return null;
   }
 }
+
+let demoGoodsRun: PosSyncRun | null = null;
 
 export function createDemoStore(): DataStore {
   const store: DataStore = {
@@ -598,14 +602,17 @@ export function createDemoStore(): DataStore {
       return { demo: true, serviceKey: false, apiKey: false, apiBase: false, adapterReady: false, goodsLogin: true };
     },
 
-    async bixolonGoodsFile() {
-      // 체험 모드: 빅솔론에 로그인하지 않고, 지금 상품으로 ‘빅솔론에서 받은 것 같은’ 연습용 파일을 만들어요
-      // (한 상품은 빅솔론에서 판매가를 올린 것처럼, 하나는 빅솔론에만 새로 생긴 것처럼).
-      const { buildKioskWorkbook } = await import("../excel");
-      const list = [...(await store.listProducts())].sort((a, b) => a.name.localeCompare(b.name, "ko"));
-      const bumped = list.map((p, i) => (i === 0 ? { ...p, sale_price: p.sale_price + 500 } : p));
-      const extra = { ...list[0], id: "bx-new", name: "빅솔론에서 새로 만든 상품", kiosk_code: "S900001", barcode: null, sale_price: 4500 };
-      return buildKioskWorkbook([...bumped, extra], "cost");
+    async syncBixolonGoods() {
+      // 체험 모드: 빅솔론에 접속하지 않아요 — 화면을 볼 수 있게 예시 결과만 남겨요
+      const n = (await store.listProducts()).length;
+      const result: GoodsSyncResult = { demo: true, rows: n, created: 0, updated: 0, synced: 0, skipped: [], failed: [] };
+      const now = new Date().toISOString();
+      demoGoodsRun = { id: "demo-goods", source: "bixolon-goods", started_at: now, finished_at: now, ok: true, fetched: n, inserted: 0, applied: 0, unmatched: 0, error: null };
+      return result;
+    },
+
+    async lastGoodsSync() {
+      return demoGoodsRun;
     },
 
     async posSync() {

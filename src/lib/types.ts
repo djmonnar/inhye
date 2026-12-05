@@ -367,6 +367,21 @@ export interface PosSyncRun {
   error: string | null;
 }
 
+/** 빅솔론 상품 목록 자동 맞추기 결과 (2026-12-05) */
+export interface GoodsSyncResult {
+  /** 빅솔론 엑셀 상품 줄 수 */
+  rows: number;
+  created: number;
+  updated: number;
+  /** 값은 같았고 ‘반영 필요’만 풀어 준 상품 */
+  synced: number;
+  /** 건너뜀 (반영 필요인데 값이 다름, 바코드 겹침 …) */
+  skipped: { name: string; why: string }[];
+  /** 넣다가 실패 */
+  failed: { name: string; why: string }[];
+  demo?: boolean;
+}
+
 export interface PosStatus {
   demo?: boolean;
   serviceKey: boolean;

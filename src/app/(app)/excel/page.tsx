@@ -1,6 +1,6 @@
 "use client";
 
-import { CloudDownload, Download, FileSpreadsheet, FileUp, Send, ShieldCheck } from "lucide-react";
+import { Download, FileSpreadsheet, FileUp, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
@@ -16,8 +16,8 @@ import {
   type ParsedSheet,
   type UnitPriceMode,
 } from "@/lib/excel";
-import { isWebBarcode, needsKioskSync } from "@/lib/format";
-import { usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
+import { isWebBarcode, needsKioskSync, relTime } from "@/lib/format";
+import { useLastGoodsSync, usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { emptySupplier } from "@/components/SupplierSheet";
 
@@ -30,6 +30,7 @@ export default function ExcelPage() {
   const { data: suppliers = [] } = useSuppliers();
   const { user } = useAuth();
   const { data: pos } = usePosStatus();
+  const { data: goodsRun, refetch: refetchGoodsRun } = useLastGoodsSync();
   const isAdmin = user?.role === "admin";
 
   const [scope, setScope] = useState<Scope>("dirty");
@@ -47,7 +48,7 @@ export default function ExcelPage() {
     keepAppEdits: true,
   });
   const [importing, setImporting] = useState(false);
-  const [fetching, setFetching] = useState(false);
+  const [goodsBusy, setGoodsBusy] = useState(false);
 
   const dirty = useMemo(() => products.filter(needsKioskSync), [products]);
   const targets = scope === "dirty" ? dirty : scope === "active" ? products.filter((p) => p.is_active) : products;
@@ -109,18 +110,24 @@ export default function ExcelPage() {
     }
   }
 
-  /** 빅솔론 관리자 사이트에서 상품정보 엑셀을 받아 아래 ‘가져오기’ 미리 보기에 그대로 넣어요 (저장은 사장님이 눌러야) */
-  async function fetchFromBixolon() {
-    setFetching(true);
+  /** 매일 아침 자동으로 하는 빅솔론 상품 맞추기를 지금 한 번 */
+  async function syncGoodsNow() {
+    setGoodsBusy(true);
     try {
-      const blob = await store().bixolonGoodsFile();
-      const f = new File([blob], `빅솔론_상품정보_${stamp()}.xlsx`, { type: blob.type });
-      await onFile(f);
-      toast(pos?.demo ? "체험 모드라 연습용 파일이에요" : "빅솔론 상품 목록을 받았어요 — 아래에서 확인하고 가져오세요", "wow");
+      const r = await store().syncBixolonGoods();
+      await Promise.all([refresh("products"), refetchGoodsRun()]);
+      const odd = r.skipped.length + r.failed.length;
+      toast(
+        r.demo
+          ? "체험 모드라 빅솔론에 접속하지 않았어요"
+          : `빅솔론 상품 ${r.rows}개 확인 · 새 상품 ${r.created} · 수정 ${r.updated}${odd ? ` · 건너뜀 ${odd}` : ""}`,
+        "wow",
+      );
     } catch (e) {
-      toast(e instanceof Error ? e.message : "빅솔론에서 받지 못했어요", "sad");
+      await refetchGoodsRun();
+      toast(e instanceof Error ? e.message : "빅솔론 상품을 맞추지 못했어요", "sad");
     } finally {
-      setFetching(false);
+      setGoodsBusy(false);
     }
   }
 
@@ -162,6 +169,54 @@ export default function ExcelPage() {
     <div>
       <PageHeader back title="엑셀 · 빅솔론" />
       <div className="space-y-4">
+        {/* 빅솔론 상품 자동 맞추기 (매일 아침) */}
+        <section className="card space-y-3 p-4">
+          <div className="flex items-start gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-butter-100 text-butter-700">
+              <RefreshCw size={22} />
+            </span>
+            <div className="min-w-0">
+              <p className="font-cute text-lg">빅솔론 상품 자동 맞추기</p>
+              <p className="text-sm text-ink-soft">
+                {pos?.goodsLogin
+                  ? "매일 아침 6시쯤 빅솔론 상품 목록을 받아 앱에 맞춰요. 새 상품은 등록하고, 이름·분류·판매가·사용·바코드가 바뀌면 앱도 바꿔요."
+                  : "꺼져 있어요. 빅솔론 관리자 사이트 아이디·비밀번호를 Vercel에 넣으면 매일 아침 자동으로 맞춰요."}
+              </p>
+            </div>
+          </div>
+          {goodsRun && (
+            <div
+              className={`rounded-2xl p-3 text-sm ${goodsRun.ok === false ? "bg-danger/10 text-danger" : "bg-cream text-ink-soft"}`}
+              role={goodsRun.ok === false ? "alert" : undefined}
+            >
+              <p className="font-semibold text-ink">
+                마지막: {relTime(goodsRun.started_at)}{" "}
+                {goodsRun.ok === null
+                  ? "· 맞추는 중"
+                  : goodsRun.ok
+                    ? `· 새 상품 ${goodsRun.inserted} · 수정 ${goodsRun.applied}${goodsRun.unmatched ? ` · 건너뜀 ${goodsRun.unmatched}` : ""}`
+                    : "· 실패"}
+              </p>
+              {goodsRun.error && <p className="mt-1 text-xs">{goodsRun.ok === false ? goodsRun.error : `건너뜀: ${goodsRun.error}`}</p>}
+            </div>
+          )}
+          {isAdmin && pos?.goodsLogin && (
+            <button type="button" className="btn-soft w-full" disabled={goodsBusy} onClick={syncGoodsNow}>
+              <RefreshCw size={18} className={goodsBusy ? "animate-spin" : undefined} />
+              {goodsBusy ? "빅솔론에서 받아 맞추는 중..." : "지금 맞추기"}
+            </button>
+          )}
+          {isAdmin && pos && !pos.demo && pos.serviceKey && !pos.goodsLogin && (
+            <p className="rounded-2xl bg-cream p-3 text-xs text-ink-soft">
+              💡 Vercel → inhye → Settings → Environment Variables에 <b>BIXOLON_LOGIN_ID</b>(아이디)와{" "}
+              <b>BIXOLON_LOGIN_PASSWORD</b>(비밀번호, Sensitive)를 넣고 Redeploy 해 주세요.
+            </p>
+          )}
+          <p className="text-xs text-ink-faint">
+            원가·재고·구매처는 건드리지 않아요. 앱에서 고치고 아직 빅솔론에 안 올린 상품(반영 필요)은 덮지 않고 건너뛰어요.
+          </p>
+        </section>
+
         {/* 내보내기 */}
         <section className="card space-y-4 p-4">
           <div className="flex items-start gap-3">
@@ -233,17 +288,6 @@ export default function ExcelPage() {
               <p className="text-sm text-ink-soft">빅솔론 양식, 이 앱 백업 파일 모두 돼요. 같은 상품은 수정돼요. 빅솔론에서 상품 목록을 내려받아 가져오면 상품 코드도 채워져요.</p>
             </div>
           </div>
-          {isAdmin && pos?.goodsLogin && (
-            <button type="button" className="btn-primary w-full" disabled={fetching || importing} onClick={fetchFromBixolon}>
-              <CloudDownload size={18} /> {fetching ? "빅솔론에서 받는 중..." : "빅솔론에서 바로 받아오기"}
-            </button>
-          )}
-          {isAdmin && pos && !pos.demo && pos.serviceKey && !pos.goodsLogin && (
-            <p className="rounded-2xl bg-cream p-3 text-xs text-ink-soft">
-              💡 Vercel 환경변수에 <b>BIXOLON_LOGIN_ID</b>·<b>BIXOLON_LOGIN_PASSWORD</b>(빅솔론 관리자 사이트 아이디·비밀번호)를
-              넣으면, 엑셀을 내려받지 않아도 버튼 하나로 빅솔론 상품 목록을 받아와요.
-            </p>
-          )}
           <label className="btn-soft w-full cursor-pointer">
             <FileUp size={18} /> {file ? file.name : "엑셀 파일 고르기"}
             <input

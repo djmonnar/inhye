@@ -379,9 +379,13 @@ export interface ParsedSheet {
 }
 
 export async function parseProductSheet(file: File): Promise<ParsedSheet> {
+  return parseProductBuffer(await file.arrayBuffer());
+}
+
+/** 같은 읽기를 파일 내용(바이트)으로 — 서버의 빅솔론 자동 맞추기도 써요 */
+export async function parseProductBuffer(buf: ArrayBuffer): Promise<ParsedSheet> {
   const ExcelJS = await loadExcel();
   const wb = new ExcelJS.Workbook();
-  const buf = await file.arrayBuffer();
   const head = new Uint8Array(buf.slice(0, 4));
   if (head[0] !== 0x50 || head[1] !== 0x4b) {
     throw new Error("예전 형식(.xls) 파일이에요. 엑셀에서 ‘다른 이름으로 저장 → Excel 통합 문서(.xlsx)’로 저장한 뒤 올려 주세요.");

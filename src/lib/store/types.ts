@@ -26,6 +26,7 @@ import type {
   PosStatus,
   PosSyncResult,
   PosSyncRun,
+  GoodsSyncResult,
   PriceInput,
   PriceLog,
   PrintJob,
@@ -126,8 +127,10 @@ export interface DataStore {
   listPosSales(sinceISO: string): Promise<PosSale[]>;
   listPosSyncRuns(limit?: number): Promise<PosSyncRun[]>;
   posStatus(): Promise<PosStatus>;
-  /** 빅솔론 관리자 사이트에서 상품정보 엑셀(.xlsx)을 바로 받아요 (관리자만, 저장은 안 함 — 미리 보고 가져오기) */
-  bixolonGoodsFile(): Promise<Blob>;
+  /** 빅솔론 상품 목록 맞추기를 지금 한 번 (관리자만 — 평소엔 매일 아침 자동) */
+  syncBixolonGoods(): Promise<GoodsSyncResult>;
+  /** 마지막 빅솔론 상품 맞추기 기록 (자동·지금 맞추기 둘 다) */
+  lastGoodsSync(): Promise<PosSyncRun | null>;
   /** 마지막 가져오기 이후 매출을 받아와요 (서버가 기간을 정해요). from(YYYY-MM-DD)을 주면 그날부터. */
   posSync(from?: string): Promise<PosSyncResult>;
   /** 빅솔론 하루치 판매를 바로 보기만 해요 (저장·재고 차감 없음). day = 한국 날짜 YYYY-MM-DD */
