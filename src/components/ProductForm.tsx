@@ -26,6 +26,7 @@ import { useSendStation } from "@/components/PrintStations";
 import type { AiProductDraft, Product, ProductInput, Supplier, SupplierInput } from "@/lib/types";
 import { AiFillSheet, FOREIGN_KEYS } from "./AiFillSheet";
 import { BarcodeScanner } from "./BarcodeScanner";
+import { BarcodeSvg } from "./BarcodeSvg";
 import { askKioskPush } from "./KioskPush";
 import { readPref, writePref } from "./labels";
 import { useAuth, useToast } from "./providers";
@@ -429,7 +430,7 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
                   </Link>
                 </span>
               ) : (
-                "바코드가 없는 상품은 ‘자동 만들기’로 매장용 바코드를 만들 수 있어요"
+                "바코드가 없는 상품은 ‘바코드 새로 만들기’를 누르면 매장용 번호가 바로 생겨요"
               )
             }
           >
@@ -456,15 +457,23 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
                 {(!f.barcode || isWebBarcode(f.barcode)) && (
                   <button
                     type="button"
-                    className="btn-ghost btn-sm text-berry-600"
+                    className="btn-soft w-full"
                     onClick={async () => {
                       // 상품 없이 만든 바코드 번호(v10)도 피해요
                       const issued = await store().listBarcodeIssues().catch(() => []);
                       set("barcode", nextStoreBarcode(products, issued.map((i) => i.code)));
                     }}
                   >
-                    <Sparkles size={16} /> {f.barcode ? "매장용 바코드로 바꾸기" : "매장용 바코드 자동 만들기"}
+                    <Sparkles size={18} /> {f.barcode ? "매장용 바코드로 바꾸기" : "바코드 새로 만들기"}
                   </button>
+                )}
+                {f.barcode && !isWebBarcode(f.barcode) && !duplicate && /^\d{8,14}$/.test(f.barcode) && (
+                  <div className="flex items-center gap-3 rounded-2xl bg-cream p-3">
+                    <BarcodeSvg value={f.barcode} height={36} width={1.4} fontSize={12} className="max-w-[70%]" />
+                    <button type="button" className="btn-ghost btn-sm ml-auto shrink-0 text-ink-soft" onClick={() => set("barcode", null)}>
+                      지우기
+                    </button>
+                  </div>
                 )}
               </div>
             )}

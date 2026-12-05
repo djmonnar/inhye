@@ -53,7 +53,12 @@ export function KioskPush({ product }: { product: Product }) {
       if (r.failed.length) setPhase({ kind: "fail", why: r.failed[0].why });
       else if (r.verified || r.same) {
         const text = r.created ? "빅솔론에 새 상품으로 등록했어요" : r.same ? "빅솔론 값과 같아서 반영 완료로 바꿨어요" : "빅솔론에 반영했어요";
-        setPhase({ kind: "done", text: r.demo ? `${text} (체험 모드 — 예시예요)` : text, notes: r.warnings });
+        const photo = !r.photo
+          ? []
+          : r.photo.ok
+            ? ["사진도 같이 올렸어요."]
+            : [`사진은 못 올렸어요 (${r.photo.why ?? "까닭을 몰라요"}). ‘엑셀 · 빅솔론’의 ‘앱 사진을 빅솔론에 올리기’로 다시 할 수 있어요.`];
+        setPhase({ kind: "done", text: r.demo ? `${text} (체험 모드 — 예시예요)` : text, notes: [...photo, ...r.warnings] });
       } else setPhase({ kind: "fail", why: r.warnings[0] ?? "빅솔론에서 확인하지 못했어요." });
     } catch (e) {
       await refresh("products", "pos");

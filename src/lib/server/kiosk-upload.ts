@@ -215,8 +215,13 @@ export async function applyUpload(
           saveError = `${saveError ? `${saveError} ` : ""}올린 뒤 확인을 못 했어요 (${why(e, "다시 받지 못했어요")}).`;
         }
       }
-      return { same, send, verdict, rejected, saveError };
+      // 상품 하나를 바로 올릴 땐 앱 사진도 같이 (빅솔론에 사진이 없을 때만)
+      let photo: KioskUploadResult["photo"];
+      const code = verdict?.ok[0]?.code ?? same[0]?.code ?? null;
+      if (direct && code) photo = await pushOnePhoto(s, db, targets[0], code);
+      return { same, send, verdict, rejected, saveError, photo };
     });
+    if (done.photo) result.photo = done.photo;
 
     result.sent = done.send.length;
     for (const r of done.same) {
@@ -318,6 +323,39 @@ async function kioskJpeg(db: Db, path: string): Promise<{ bytes: Uint8Array } | 
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const isAppPhoto = (path: string | null | undefined): path is string =>
+  Boolean(path) && !path!.startsWith(PHOTO_PREFIX) && !path!.startsWith("http") && !path!.startsWith("data:");
+
+/**
+ * 상품 하나의 앱 사진을 빅솔론에 (상품을 저장하면서 바로 올릴 때, 같은 로그인으로).
+ * 절대 던지지 않아요 — 사진을 못 올려도 상품 올린 건 그대로예요. 올릴 사진이 없거나 빅솔론에 이미 사진이 있으면 undefined.
+ */
+async function pushOnePhoto(s: AdminSession, db: Db, product: Product, code: string): Promise<KioskUploadResult["photo"]> {
+  if (!isAppPhoto(product.image_path)) return undefined;
+  let runId: string | undefined;
+  const done = async (ok: boolean, text?: string): Promise<KioskUploadResult["photo"]> => {
+    await finish(db, runId, { ok, fetched: 1, inserted: ok ? 1 : 0, unmatched: ok ? 0 : 1, applied: 0, error: text ? `${product.name}(${text})`.slice(0, 900) : null });
+    return ok ? { ok } : { ok, why: text };
+  };
+  try {
+    const g = (await goodsList(s)).find((x) => x.code === code);
+    if (g?.imageFileId) return undefined; // 빅솔론에 이미 사진이 있어요 — 덮지 않아요
+    runId = (await db.from("pos_sync_runs").insert({ source: PHOTO_UP_SOURCE }).select("id").single()).data?.id;
+    if (!g) return await done(false, "빅솔론 상품 목록에서 이 상품을 찾지 못했어요");
+    const img = await kioskJpeg(db, product.image_path);
+    if ("why" in img) return await done(false, img.why);
+    const up = await goodsImageUpload(s, g.id, img.bytes);
+    if (!up.ok) return await done(false, up.why);
+    const fileId = (await goodsList(s)).find((x) => x.id === g.id)?.imageFileId ?? null;
+    if (!fileId) return await done(false, "올렸는데 빅솔론에 사진이 안 보여요");
+    // 이 사진 번호는 ‘앱이 아는 사진’ — 사진 받기가 도로 받아 오지 않게 (스키마 v20 전이면 칸이 없어서 그냥 넘어가요)
+    await db.from("products").update({ kiosk_image_id: fileId }).eq("id", product.id);
+    return await done(true);
+  } catch (e) {
+    return await done(false, why(e, "빅솔론이 사진을 받아 주지 않았어요."));
+  }
+}
 
 /** 앱 사진을 빅솔론에 올려요 — 빅솔론에 사진이 없는 상품만. budgetMs가 지나면 새 사진은 시작하지 않아요 */
 export async function uploadPhotos(budgetMs: number): Promise<KioskPhotoUploadResult> {

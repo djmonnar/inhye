@@ -723,7 +723,7 @@ export function createDemoStore(): DataStore {
       await new Promise((r) => setTimeout(r, 900)); // 체험 모드: 올리는 동안의 화면을 볼 수 있게
       await store.markKioskSynced([productId]);
       demoUploadRun = demoRun("bixolon-upload", { fetched: 1, applied: 1, inserted: p.kiosk_code ? 0 : 1 });
-      return { demo: true, sent: 1, verified: 1, created: p.kiosk_code ? 0 : 1, same: 0, failed: [], warnings: [] };
+      return { demo: true, sent: 1, verified: 1, created: p.kiosk_code ? 0 : 1, same: 0, failed: [], warnings: [], photo: p.image_path ? { ok: true } : undefined };
     },
 
     async kioskPhotoUpload() {

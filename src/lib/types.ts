@@ -436,6 +436,8 @@ export interface KioskUploadResult {
   failed: { name: string; why: string }[];
   /** 꼭 읽어야 하는 안내 (올리지 않은 상품이 바뀜 등) */
   warnings: string[];
+  /** 상품 하나를 바로 올릴 때만: 앱 사진도 같이 올렸는지 (올릴 사진이 없거나 빅솔론에 이미 사진이 있으면 없음) */
+  photo?: { ok: boolean; why?: string };
   demo?: boolean;
 }
 export interface KioskPhotoUploadResult {
