@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, CameraOff, Pencil, Plus, ShoppingBasket, Undo2 } from "lucide-react";
+import { Camera, CameraOff, Minus, Pencil, Plus, ShoppingBasket, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,9 +21,96 @@ type Mode = "find" | "in" | "out";
 interface LogItem {
   key: number;
   product: Product;
+  /** 입고 화면에서 한 건지 출고 화면에서 한 건지 (수량 고치기는 화면별로 따로 세요) */
+  mode: "in" | "out";
   delta: number;
   stock: number;
   undone?: boolean;
+}
+
+/**
+ * 찍은 상품의 이번 입고(출고) 수량 고치기 — 한 번 찍고 “20”처럼 적으면 그 수량이 돼요 (2026-12-06).
+ * 적는 동안엔 카메라가 같은 상품을 또 세지 않게 스캔을 잠깐 멈춰요(onEditing).
+ */
+function QtyBox({
+  mode,
+  total,
+  stock,
+  onApply,
+  onEditing,
+}: {
+  mode: "in" | "out";
+  total: number;
+  stock: number;
+  onApply: (n: number) => Promise<void>;
+  onEditing: (on: boolean) => void;
+}) {
+  const [v, setV] = useState(String(total));
+  const [focused, setFocused] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLFormElement>(null);
+  const n = Math.min(9999, Math.max(0, Math.floor(Number(v) || 0)));
+  const dirty = n !== total;
+  const word = mode === "in" ? "입고" : "출고";
+
+  // 카메라 아래라 안 보일 수 있어서, 찍으면 수량 칸이 보이게 살짝 내려요 (이미 보이면 그대로)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    onEditing(focused || dirty);
+    return () => onEditing(false);
+  }, [focused, dirty, onEditing]);
+
+  return (
+    <form
+      ref={box}
+      className="mt-3 scroll-mb-32 rounded-2xl bg-butter-100 p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!dirty || busy) return;
+        setBusy(true);
+        await onApply(n);
+        setBusy(false);
+      }}
+    >
+      <p className="text-sm font-semibold text-butter-700">이번에 {word}한 수량</p>
+      <div className="mt-2 flex items-center gap-2">
+        <button type="button" className="btn-soft h-11 w-11 shrink-0 px-0" aria-label="하나 빼기" onClick={() => setV(String(Math.max(0, n - 1)))}>
+          <Minus size={18} />
+        </button>
+        <input
+          className="input text-center font-cute text-lg tabular-nums"
+          inputMode="numeric"
+          aria-label={`${word} 수량`}
+          value={v}
+          onChange={(e) => setV(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          onFocus={(e) => {
+            setFocused(true);
+            e.target.select();
+          }}
+          onBlur={() => setFocused(false)}
+        />
+        <button type="button" className="btn-soft h-11 w-11 shrink-0 px-0" aria-label="하나 더하기" onClick={() => setV(String(Math.min(9999, n + 1)))}>
+          <Plus size={18} />
+        </button>
+        <button type="submit" className="btn-primary shrink-0" disabled={!dirty || busy}>
+          {busy ? "고치는 중" : "적용"}
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {[5, 10, 20, 30, 50].map((k) => (
+          <button key={k} type="button" className="chip" data-on={n === k} onClick={() => setV(String(k))}>
+            {k}개
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-butter-700">
+        {dirty ? `‘적용’을 누르면 ${word} ${num(total)}개 → ${num(n)}개로 고쳐요. 적는 동안엔 스캔을 잠깐 멈춰요.` : `지금 재고 ${num(stock)}개`}
+      </p>
+    </form>
+  );
 }
 
 const sameCode = (a: string, b: string) => a.replace(/^0+/, "") === b.replace(/^0+/, "");
@@ -101,6 +188,11 @@ function ScanInner() {
   const [log, setLog] = useState<LogItem[]>([]);
   const seq = useRef(0);
   const handledParam = useRef(false);
+  // 수량을 적는 동안엔 카메라·스캐너가 찍어도 세지 않아요
+  const hold = useRef(false);
+  const setHold = useCallback((on: boolean) => {
+    hold.current = on;
+  }, []);
 
   const find = useCallback(
     (code: string) => (products ?? []).find((p) => p.barcode && sameCode(p.barcode, code)),
@@ -122,7 +214,7 @@ function ScanInner() {
           qty: delta,
           memo: "스캔",
         });
-        setLog((l) => [{ key: ++seq.current, product, delta, stock }, ...l].slice(0, 50));
+        setLog((l) => [{ key: ++seq.current, product, mode, delta, stock }, ...l].slice(0, 50));
         void refresh("products", "moves");
       } catch (e) {
         toast(e instanceof Error ? e.message : "재고를 바꾸지 못했어요", "sad");
@@ -132,6 +224,7 @@ function ScanInner() {
   );
 
   useWedgeScanner((code) => {
+    if (hold.current) return;
     beep();
     void handle(code);
   });
@@ -169,6 +262,28 @@ function ScanInner() {
       return acc;
     }, new Map());
 
+  /** 이 화면(입고/출고)에서 이번에 센 수량 — 되돌린 건 빼고 */
+  const modeTotal = (productId: string, m: "in" | "out") =>
+    Math.max(
+      0,
+      log.filter((l) => !l.undone && l.mode === m && l.product.id === productId).reduce((sum, l) => sum + (m === "in" ? l.delta : -l.delta), 0),
+    );
+
+  /** 찍은 뒤 수량 고치기: 이번에 센 수량을 n개로 (모자란 만큼 더하거나 넘친 만큼 빼요) */
+  async function setTotal(product: Product, n: number) {
+    if (mode === "find") return;
+    const diff = (mode === "in" ? 1 : -1) * (n - modeTotal(product.id, mode));
+    if (!diff) return;
+    try {
+      const stock = await store().addMove({ product_id: product.id, kind: diff > 0 ? "in" : "out", qty: diff, memo: "스캔 수량" });
+      setLog((l) => [{ key: ++seq.current, product, mode, delta: diff, stock }, ...l].slice(0, 50));
+      void refresh("products", "moves");
+      toast(`${mode === "in" ? "입고" : "출고"} ${num(n)}개로 고쳤어요`, "wow");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "수량을 고치지 못했어요", "sad");
+    }
+  }
+
   if (isLoading) return <Loading />;
 
   return (
@@ -201,11 +316,18 @@ function ScanInner() {
         />
         {mode !== "find" && (
           <p className="rounded-2xl bg-butter-100 px-3 py-2 text-center text-sm text-butter-700">
-            {mode === "in" ? "찍을 때마다 재고가 1개씩 늘어나요" : "찍을 때마다 재고가 1개씩 줄어요"}
+            {mode === "in" ? "찍으면 1개 입고돼요. 여러 개면 찍은 뒤 수량을 적어 주세요" : "찍으면 1개 출고돼요. 여러 개면 찍은 뒤 수량을 적어 주세요"}
           </p>
         )}
 
-        {camera && <BarcodeScanner className="aspect-[4/3] max-h-[46vh] w-full" onDetected={(c) => void handle(c)} />}
+        {camera && (
+          <BarcodeScanner
+            className="aspect-[4/3] max-h-[46vh] w-full"
+            onDetected={(c) => {
+              if (!hold.current) void handle(c);
+            }}
+          />
+        )}
 
         <form
           onSubmit={(e) => {
@@ -241,6 +363,16 @@ function ScanInner() {
                   </div>
                 </div>
               </Link>
+              {mode !== "find" && (
+                <QtyBox
+                  key={`${live.id}:${mode}:${modeTotal(live.id, mode)}`}
+                  mode={mode}
+                  total={modeTotal(live.id, mode)}
+                  stock={live.stock_qty}
+                  onApply={(n) => setTotal(live, n)}
+                  onEditing={setHold}
+                />
+              )}
               <div className="mt-3 rounded-2xl bg-cream p-3 text-sm">
                 <span className="text-ink-soft">산 곳 </span>
                 <b>{supplier ? `${supplier.name} (${KIND_LABEL[supplier.kind]})` : "미지정"}</b>
@@ -314,7 +446,8 @@ function ScanInner() {
               {log.slice(0, 5).map((l) => (
                 <div key={l.key} className="flex items-center gap-2 py-1 text-xs text-ink-soft">
                   <span className={`flex-1 truncate ${l.undone ? "line-through" : ""}`}>
-                    {l.product.name} {l.delta > 0 ? "+1" : "−1"} → {num(l.stock)}개
+                    {l.product.name} {l.delta > 0 ? "+" : "−"}
+                    {num(Math.abs(l.delta))} → {num(l.stock)}개
                   </span>
                   {!l.undone && (
                     <button type="button" className="flex items-center gap-0.5 text-berry-600" onClick={() => undo(l)}>
