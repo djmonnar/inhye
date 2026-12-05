@@ -46,7 +46,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pb-nav mx-auto min-h-dvh max-w-3xl px-4">
+    // 원가표는 PC에서 칸이 한눈에 보이게 넓게 써요 (폰은 그대로)
+    <div className={`pb-nav mx-auto min-h-dvh px-4 ${pathname.startsWith("/costs") ? "max-w-6xl" : "max-w-3xl"}`}>
       {IS_DEMO && (
         <Link
           href="/setup"
