@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 18,
+    'version', 19,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -937,6 +937,7 @@ alter table public.suppliers add constraint suppliers_kind_check
 --   cctv_frames = 카메라별 최신 사진 한 장
 -- 두 표는 아무도 직접 못 읽어요. 관리자 함수(cctv_status·cctv_watch …)와 노트북 함수(cctv_agent_*, 열쇠 확인)로만.
 -- Supabase 무료 플랜은 한 달 보내기(egress)가 5GB라, CCTV는 한 달 cctv_cap() 바이트까지만 보여 줘요.
+-- v19 (같은 날): cctv_new_token·cctv_forget의 DELETE에 WHERE를 붙임 (Supabase safeupdate가 ‘DELETE requires a WHERE clause’로 막았어요).
 -- ---------------------------------------------------------------------
 create table if not exists public.cctv_state (
   id integer primary key default 1 check (id = 1),
@@ -993,7 +994,8 @@ begin
   on conflict (id) do update set
     token_hash = excluded.token_hash, token_at = excluded.token_at,
     seen_at = null, agent = null, last_error = null, error_at = null, watch_until = null;
-  delete from public.cctv_frames;
+  -- Supabase는 WHERE 없는 DELETE를 막아요 (safeupdate) — 그래서 늘 참인 조건을 붙여요
+  delete from public.cctv_frames where cam is not null;
   return tok;
 end $$;
 
@@ -1090,7 +1092,8 @@ begin
   update public.cctv_state set token_hash = null, token_at = null, seen_at = null, agent = null,
     last_error = null, error_at = null, watch_until = null
   where id = 1;
-  delete from public.cctv_frames;
+  -- Supabase는 WHERE 없는 DELETE를 막아요 (safeupdate) — 그래서 늘 참인 조건을 붙여요
+  delete from public.cctv_frames where cam is not null;
 end $$;
 
 -- 노트북: ‘켜져 있어요’ + 지금 봐야 하는지 묻기. p_error = '' 이면 문제 없음, null 이면 그대로
