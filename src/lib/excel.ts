@@ -243,6 +243,42 @@ async function toBlob(wb: Workbook): Promise<Blob> {
   return new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
+/** 원가표 엑셀 — 1개당 원가·마진·마진율은 엑셀 수식이라 엑셀에서 고쳐도 다시 계산돼요 */
+export async function exportCostSheet(
+  rows: { name: string; supplier: string; packCost: number | null; packQty: number | null; unitCost: number; salePrice: number }[],
+): Promise<Blob> {
+  const ExcelJS = await loadExcel();
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("원가표", { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
+  ws.columns = [
+    { header: "상품명", key: "name", width: 28 },
+    { header: "거래처", key: "supplier", width: 14 },
+    { header: "세트 원가", key: "pack", width: 11 },
+    { header: "개수", key: "qty", width: 7 },
+    { header: "1개당 원가", key: "unit", width: 11 },
+    { header: "1개당 판매가", key: "sale", width: 12 },
+    { header: "마진(1개)", key: "margin", width: 11 },
+    { header: "마진율", key: "rate", width: 9 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  rows.forEach((r, i) => {
+    const n = i + 2;
+    ws.addRow({ name: r.name, supplier: r.supplier, pack: r.packCost ?? null, qty: r.packQty ?? (r.packCost ? 1 : null), sale: r.salePrice || null });
+    // 세트 원가가 있으면 세트 ÷ 개수, 없으면 적힌 1개당 원가
+    ws.getCell(`E${n}`).value = r.packCost
+      ? { formula: `ROUND(C${n}/MAX(1,D${n}),0)`, result: r.unitCost }
+      : r.unitCost || null;
+    ws.getCell(`G${n}`).value = { formula: `IF(AND(E${n}>0,F${n}>0),F${n}-E${n},"")`, result: r.unitCost && r.salePrice ? r.salePrice - r.unitCost : "" };
+    ws.getCell(`H${n}`).value = {
+      formula: `IF(AND(E${n}>0,F${n}>0),(F${n}-E${n})/F${n},"")`,
+      result: r.unitCost && r.salePrice ? (r.salePrice - r.unitCost) / r.salePrice : "",
+    };
+  });
+  for (const col of ["C", "E", "F", "G"]) ws.getColumn(col).numFmt = "#,##0";
+  ws.getColumn("H").numFmt = "0.0%";
+  return toBlob(wb);
+}
+
 export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

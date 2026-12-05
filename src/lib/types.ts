@@ -34,8 +34,14 @@ export interface Product {
   supplier_id: string | null;
   purchase_url: string | null;
   supplier_sku: string | null;
+  /** 1개당 원가 */
   cost_price: number;
+  /** 1개당 판매가 */
   sale_price: number;
+  /** 묶음(세트)으로 산 값 (v16) — 있으면 1개당 원가 = 세트 원가 ÷ 개수 */
+  pack_cost?: number | null;
+  /** 한 묶음에 몇 개 (v16) */
+  pack_qty?: number | null;
   stock_qty: number;
   safety_stock: number;
   kiosk_track_stock: boolean;

@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutGrid, List, Plus, ScanBarcode, Search, X } from "lucide-react";
+import { LayoutGrid, List, Plus, ScanBarcode, Search, Table2, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -101,6 +101,10 @@ function ProductsList() {
         title="상품"
         sub={products ? `${filtered.length} / ${products.length}개` : undefined}
         right={
+          <div className="flex gap-1.5">
+          <Link href="/costs" className="btn-soft btn-sm px-2.5" aria-label="원가표">
+            <Table2 size={18} />
+          </Link>
           <button
             type="button"
             className="btn-soft btn-sm px-2.5"
@@ -117,6 +121,7 @@ function ProductsList() {
           >
             {view === "list" ? <LayoutGrid size={18} /> : <List size={18} />}
           </button>
+          </div>
         }
       />
 

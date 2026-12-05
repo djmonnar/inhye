@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 15,
+    'version', 16,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -910,6 +910,16 @@ begin
 exception when others then
   raise notice '매출 알림 예약을 만들지 못했어요: %', sqlerrm;
 end $$;
+
+-- ---------------------------------------------------------------------
+-- 원가표 (v16, 2026-12-05): 묶음(세트)으로 산 값과 개수 → 1개당 원가 (cost_price는 지금처럼 ‘1개당 원가’)
+-- ---------------------------------------------------------------------
+alter table public.products add column if not exists pack_cost integer;
+alter table public.products add column if not exists pack_qty integer;
+alter table public.products drop constraint if exists products_pack_cost_check;
+alter table public.products add constraint products_pack_cost_check check (pack_cost is null or pack_cost >= 0);
+alter table public.products drop constraint if exists products_pack_qty_check;
+alter table public.products add constraint products_pack_qty_check check (pack_qty is null or pack_qty between 1 and 100000);
 
 -- 새로 만든 표·함수를 API가 바로 알아보게 해요 (schema cache 새로고침)
 notify pgrst, 'reload schema';

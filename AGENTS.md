@@ -27,7 +27,7 @@ npm run build
 ## 3. 코드 지도
 
 ```
-src/app/(app)/        로그인 후 화면: 홈, products, scan, reorder, suppliers, excel, labels,
+src/app/(app)/        로그인 후 화면: 홈, products, costs(원가표), alerts(매출 알림), scan, reorder, suppliers, excel, labels,
                       print-station, sales(+receipts, settle=A/B 정산), orders, report, members, guide, history, more, kakao-bot(챗봇 연결)
 src/app/login, setup  로그인(자동 로그인) / 처음 설정(SQL 안내, 관리자 계정)
 src/app/api/          alerts(+subscribe, test — 매출 알림), cron/sales(pg_cron이 10분마다), setup/admin, setup/schema(DB에 schema.sql 바로 적용), members, pos/status, pos/sync, pos/live(빅솔론 하루치 바로 보기, 저장 없음), pos/receipts(영수증별, 저장 없음), pos/settle(기간 상품별+분류명, 정산의 A/B 쪽, 최대 31일 — 꽃다발 주문은 store.settleOrders), orders/chat(주문 비서), logen/{status,register,slips,check}(로젠택배 — 궁중수라간 서버 logenRelay 경유), kakao/{status,connect,callback,test}, kakao/skill(카카오 챗봇 스킬 서버), kakao/bot(챗봇 연결 코드·연결 관리), cron/orders(매일 알림), ai/{product,link,promo,report}
@@ -102,6 +102,7 @@ public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해
 17. **만든 바코드 지우기 (스키마 v13, 2026-11-28)**: `barcode_issues.hidden_at` — 목록에서 숨기기만, 번호는 계속 ‘쓴 번호’. 관리자만(트리거 `barcode_issue_guard`가 DB에서도 막음). `/setup`에서 v13 적용. 화면 목록·라벨 고르기에선 숨긴 것 빼고, 번호 정하기·노트북 대기열·스캔 안내에선 전부.
 18. **라벨 글꼴·글자 크기 (스키마 v14, 2026-12-02)**: `app_settings.label_design` jsonb = 가게 공통 디자인(관리자만 저장) — 모양(바코드 라벨 / 이름+가격만)마다 이름·가격 글꼴과 크기(pt, null=자동), 바코드 번호 크기. 글꼴 목록·불러오기는 `src/lib/labelDesign.ts`(무료 OFL 12종, 프리텐다드·주아는 앱에 있고 나머지는 구글 폰트를 고를 때만), 그리기는 `renderLabelCanvas(..., design)`. 편집기 `src/components/LabelDesigner.tsx`(인쇄 탭, 프린터 점 미리보기). 노트북 스테이션은 뽑을 때마다 디자인을 새로 읽어요. `/setup`에서 v14 적용. **그림 넣기**(같은 날): 이름+가격만 라벨에만, `label_design.price.image`(data URL 400px 이하·60만 자 이하, 자리 왼쪽/오른쪽/그림만, 선만/점 무늬, 진하기, 칸 너비) — 그릴 때 `toPrinterDots`로 흑백 점. 스키마 변경 없음.
 19. **매출 알림 (스키마 v15, 2026-12-04)**: 새 결제 → 웹 푸시(아이폰은 iOS 16.4+ 홈 화면 앱) + 카톡 선택. Supabase **pg_cron**이 10분마다 `/api/cron/sales`(열쇠는 `sales_alert_state.token`) → `pollSales`가 빅솔론 영수증에서 처음 보는 결제를 알려요. VAPID·열쇠는 서버가 만들어 서버 전용 표에. 화면 `/alerts`, 서비스 워커 `public/sw.js`(캐시 없음). `/setup`에서 v15 적용. 자세히 [sales-alerts.md](docs/wiki/sales-alerts.md).
+20. **원가표 (스키마 v16, 2026-12-05)**: `products.pack_cost`(세트로 산 값)·`pack_qty`(개수) — 세트 원가가 있으면 저장할 때 `cost_price` = 세트 ÷ 개수(반올림). 화면 `/costs`(상품 머리말·더보기): 엑셀처럼 상품명 고정 + 거래처·세트 원가·개수·1개당 원가·1개당 판매가·마진·마진율, 칸은 누르면 비고(지금 값은 회색) 엔터로 저장(폰에서 숫자가 뒤에 붙지 않게), 0 = 지우기. 계산 `src/lib/costSheet.ts`, 엑셀 `exportCostSheet`(수식). 판매가·원가 변경은 kiosk_changed_at → 빅솔론 엑셀 ‘바뀐 상품’. `/setup`에서 v16 적용.
 11. **(준비 중) 로젠택배 · 네이버 스마트스토어 (2026-11-16)**: 사용자가 로젠 계약 코드 발급을 기다리는 중. 송장은 스마트스토어 굿스플로(윈도우 노트북)로 시작. 앱 연동(커머스API 주문 가져오기·발송처리)은 사용자가 원할 때 — 호출 IP 등록 요건부터 확인. 정산 귀속(A·B·따로)과 재고 겹침은 사용자 결정 필요.
 
 결정·발견 기록은 [`docs/wiki/decisions.md`](docs/wiki/decisions.md)에 날짜순으로 있어요.
