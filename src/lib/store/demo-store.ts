@@ -717,6 +717,15 @@ export function createDemoStore(): DataStore {
       return { demo: true, sent: picks.length, verified: picks.length, created: 0, same: 0, failed: [], warnings: [] };
     },
 
+    async kioskUploadOne(productId) {
+      const p = (await store.listProducts()).find((x) => x.id === productId);
+      if (!p) throw new StoreError("상품을 찾지 못했어요.");
+      await new Promise((r) => setTimeout(r, 900)); // 체험 모드: 올리는 동안의 화면을 볼 수 있게
+      await store.markKioskSynced([productId]);
+      demoUploadRun = demoRun("bixolon-upload", { fetched: 1, applied: 1, inserted: p.kiosk_code ? 0 : 1 });
+      return { demo: true, sent: 1, verified: 1, created: p.kiosk_code ? 0 : 1, same: 0, failed: [], warnings: [] };
+    },
+
     async kioskPhotoUpload() {
       return { demo: true, sent: 0, failed: 0, left: 0, note: "체험 모드라 빅솔론에 접속하지 않았어요." };
     },

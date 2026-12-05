@@ -156,14 +156,26 @@ async function markSynced(db: Db, p: Product, code: string | null): Promise<stri
 }
 
 /** 올리기 — picks = 미리 확인에서 고른 상품과 그때의 표시(sig). 값이 달라졌으면 올리지 않아요 */
-export async function applyUpload(unitPrice: UnitPriceMode, picks: { id: string; sig: string }[]): Promise<KioskUploadResult> {
+/**
+ * direct = 상품을 저장하면서 바로 올리기(2026-12-06 사장님 결정: “상품 등록에서 바로 되게”).
+ * 미리 확인 화면이 없으니 표시(sig)는 안 보고, 대신 ‘반영 필요’인 상품 하나만 받아요. 나머지 확인(읽은 값·올린 뒤 다시 받기)은 똑같아요.
+ */
+export async function applyUpload(
+  unitPrice: UnitPriceMode,
+  picks: { id: string; sig?: string }[],
+  opts: { direct?: boolean } = {},
+): Promise<KioskUploadResult> {
   if (!picks.length) throw new UploadRefused("올릴 상품을 골라 주세요.");
+  const direct = Boolean(opts.direct);
+  if (direct && picks.length !== 1) throw new UploadRefused("상품을 하나만 올릴 수 있어요.");
   const db = adminClient();
   const all = await loadProducts(db);
   const byId = new Map(all.map((p) => [p.id, p]));
   const sigOf = new Map(picks.map((k) => [k.id, k.sig]));
   const targets = sorted([...sigOf.keys()].map((id) => byId.get(id)).filter((p): p is Product => Boolean(p)));
-  if (targets.length !== sigOf.size) throw new UploadRefused(STALE);
+  if (targets.length !== sigOf.size) throw new UploadRefused(direct ? "상품을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요." : STALE);
+  // 앱에서 고친 게 없는 상품을 올리면 빅솔론에서 바꾼 값을 예전 값으로 덮을 수 있어요
+  if (direct && !needsKioskSync(targets[0])) throw new UploadRefused("이 상품은 빅솔론에 올릴 변경이 없어요.");
   const firstTime = !(await everDone(db, UPLOAD_SOURCE, "applied"));
 
   const { data: run } = await db.from("pos_sync_runs").insert({ source: UPLOAD_SOURCE }).select("id").single();
@@ -173,7 +185,10 @@ export async function applyUpload(unitPrice: UnitPriceMode, picks: { id: string;
       const before = await snapshot(s);
       const cats = await goodsCategories(s);
       const plan = planUpload(targets, all, before, cats.map((c) => c.categoryName), unitPrice);
-      if (plan.some((r) => r.status === "error" || r.sig !== sigOf.get(r.id))) throw new UploadRefused(STALE);
+      if (direct) {
+        const bad = plan.find((r) => r.status === "error");
+        if (bad) throw new UploadRefused(bad.why ?? "빅솔론에 올릴 수 없는 상품이에요.");
+      } else if (plan.some((r) => r.status === "error" || r.sig !== sigOf.get(r.id))) throw new UploadRefused(STALE);
       const same = plan.filter((r) => r.status === "same");
       const send = plan.filter(sendable);
       if (firstTime && send.length > 1) throw new UploadRefused("처음엔 상품 1개만 올려서 확인해요. 한 개만 골라 주세요.");
@@ -186,7 +201,7 @@ export async function applyUpload(unitPrice: UnitPriceMode, picks: { id: string;
         const parsed = await goodsExcelParse(s, await buildKioskSheet(send.map((r) => r.cells)), FILE_NAME);
         checkParsed(send, parsed);
         const bad = send.find((r) => r.status === "error");
-        if (bad) throw new UploadRefused(`‘${bad.name}’ — ${bad.why} 아무것도 올리지 않았어요. ‘미리 확인’을 다시 눌러 주세요.`);
+        if (bad) throw new UploadRefused(`‘${bad.name}’ — ${bad.why} 아무것도 올리지 않았어요.${direct ? "" : " ‘미리 확인’을 다시 눌러 주세요."}`);
         const body = toApplyRows(parsed, cats);
         // ↓ 여기서부터 빅솔론(키오스크) 상품이 바뀌어요
         try {

@@ -10,6 +10,7 @@ import {
   hostOf,
   isWebBarcode,
   margin,
+  needsKioskSync,
   nextStoreBarcode,
   normalizeBarcode,
   num,
@@ -18,12 +19,14 @@ import {
   WEB_BARCODE_MSG,
   won,
 } from "@/lib/format";
-import { useCategories, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
+import { IS_DEMO } from "@/lib/config";
+import { useCategories, usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { useSendStation } from "@/components/PrintStations";
 import type { AiProductDraft, Product, ProductInput, Supplier, SupplierInput } from "@/lib/types";
 import { AiFillSheet, FOREIGN_KEYS } from "./AiFillSheet";
 import { BarcodeScanner } from "./BarcodeScanner";
+import { askKioskPush } from "./KioskPush";
 import { readPref, writePref } from "./labels";
 import { useAuth, useToast } from "./providers";
 import { SupplierSheet } from "./SupplierSheet";
@@ -84,6 +87,10 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
   const [initialStock, setInitialStock] = useState(initial?.stock_qty ?? 0);
   const { user } = useAuth();
   const [sendLabel, setSendLabel] = useState(false);
+  // 저장하면 빅솔론에도 바로 올리기 (관리자 + 빅솔론 로그인이 있을 때) — 꺼 둔 기기만 기억해요
+  const { data: pos } = usePosStatus();
+  const canPush = user?.role === "admin" && (IS_DEMO || Boolean(pos?.goodsLogin));
+  const [pushKiosk, setPushKiosk] = useState(true);
   const sendStation = useSendStation();
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [photoRemoved, setPhotoRemoved] = useState(false);
@@ -108,6 +115,7 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- remembered per device
     if (!product) setSendLabel(readPref("popo.autoSendLabel") === "1");
+    if (readPref("popo.kioskPushOnSave") === "0") setPushKiosk(false);
   }, [product]);
 
   const m = margin(f.cost_price, f.sale_price);
@@ -242,6 +250,8 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
           .catch(() => (sent = 0));
       }
       await refresh("products", "moves", "print-jobs", "sources");
+      // 상품 화면이 열리면서 빅솔론에 올려요 (올리는 중·결과·안 된 까닭은 그 화면에서)
+      if (canPush && pushKiosk && needsKioskSync(saved)) askKioskPush(saved.id);
       toast(
         product ? "수정했어요!" : sent ? `등록 완료! 라벨 ${sent}장 노트북으로 보냈어요` : "새 상품을 등록했어요!",
         "wow",
@@ -267,23 +277,23 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
       />
 
       <div className="space-y-4">
-        {!product && (
-          <div className="rounded-2xl bg-soda-100 px-4 py-3 text-sm text-soda-700">
-            <p className="font-semibold">💡 저장한 뒤 빅솔론에 올려야 키오스크에서 팔려요</p>
-            <p className="mt-0.5 text-xs">
-              키오스크·히엘페이 리더기는 빅솔론 상품만 알아요. 여기서 등록하면 ‘빅솔론 반영 필요’로 남고, 상품 화면의 ‘빅솔론 반영 필요 · 올리기 ›’나
-              엑셀 화면에서 하나씩(또는 여러 개 한꺼번에) 올릴 수 있어요. 분류는 빅솔론에 있는 이름으로 골라 주세요. 빅솔론에 먼저 등록한
-              상품은 앱에 자동으로 들어와요.
-            </p>
-            <div className="mt-1 flex flex-wrap gap-x-3 text-xs font-semibold">
-              <Link href="/excel" className="underline">
-                엑셀 · 빅솔론 화면
-              </Link>
-              <Link href="/products?status=auto" className="underline">
-                빅솔론에서 온 상품 보기
-              </Link>
-            </div>
+        {canPush ? (
+          <div className="rounded-2xl bg-soda-100 px-4 py-2 text-soda-700">
+            <Toggle
+              checked={pushKiosk}
+              onChange={(v) => {
+                setPushKiosk(v);
+                writePref("popo.kioskPushOnSave", v ? "1" : "0");
+              }}
+              label="저장하면 빅솔론에도 바로 올리기"
+              desc={pushKiosk ? "키오스크에서 바로 팔 수 있어요" : "꺼 두면 ‘빅솔론 반영 필요’로 남아요"}
+            />
           </div>
+        ) : (
+          !product &&
+          user?.role !== "admin" && (
+            <p className="rounded-2xl bg-soda-100 px-4 py-3 text-xs text-soda-700">저장한 뒤 관리자가 빅솔론에 올리면 키오스크에서 팔려요.</p>
+          )
         )}
         {error && (
           <p className="rounded-2xl bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">

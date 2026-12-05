@@ -601,6 +601,10 @@ export function createSupabaseStore(): DataStore {
       return api<KioskUploadResult>("/api/pos/upload", "POST", { mode: "apply", unitPrice, picks });
     },
 
+    async kioskUploadOne(productId) {
+      return api<KioskUploadResult>("/api/pos/upload", "POST", { mode: "one", id: productId, unitPrice: "cost" });
+    },
+
     async kioskPhotoUpload() {
       return api<KioskPhotoUploadResult>("/api/pos/upload", "POST", { mode: "photos" });
     },

@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { BarcodeSvg } from "@/components/BarcodeSvg";
+import { KioskPush } from "@/components/KioskPush";
 import { PromoSheet } from "@/components/PromoSheet";
 import { useAuth, useToast } from "@/components/providers";
 import { SendLabelSheet } from "@/components/SendLabelSheet";
@@ -142,11 +143,7 @@ export default function ProductDetailPage() {
               <NewBadge product={product} />
               <StockBadge product={product} />
               {!product.is_active && <span className="badge bg-ink/10 text-ink-soft">판매 중지</span>}
-              {needsKioskSync(product) && (
-                <Link href={`/excel?up=${product.id}`} className="badge bg-soda-100 text-soda-700 underline-offset-2 hover:underline">
-                  빅솔론 반영 필요 · 올리기 ›
-                </Link>
-              )}
+              {needsKioskSync(product) && <span className="badge bg-soda-100 text-soda-700">빅솔론 반영 필요</span>}
               {product.tags.map((t) => (
                 <span key={t} className="badge bg-berry-50 text-berry-600">
                   #{t}
@@ -154,6 +151,7 @@ export default function ProductDetailPage() {
               ))}
             </div>
             <h2 className="font-cute text-2xl leading-snug">{product.name}</h2>
+            <KioskPush key={product.id} product={product} />
             {product.barcode && isWebBarcode(product.barcode) ? (
               <div className="rounded-2xl bg-butter-100 p-3 text-sm text-butter-700" role="alert">
                 <p className="font-semibold">바코드에 웹 주소가 들어 있어요</p>

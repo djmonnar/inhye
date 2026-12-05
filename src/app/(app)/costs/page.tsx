@@ -477,8 +477,8 @@ export default function CostsPage() {
           </p>
           <p>· 마진율이 30% 아래면 노랑, 손해면 빨강이에요. ‘엑셀’로 내려받으면 계산이 엑셀 수식으로 들어가요.</p>
           <p>
-            · 판매가·원가를 바꾸거나 여기서 상품을 추가하면 <Link href="/excel" className="underline">엑셀 · 빅솔론 대량등록</Link>의 ‘반영 필요’에 올라가요. 빅솔론에
-            올려야 키오스크에도 바뀌어요.
+            · 판매가·원가를 바꾸거나 여기서 상품을 추가하면 ‘반영 필요’로 남아요. <Link href="/excel" className="underline">엑셀 · 빅솔론</Link>의 ‘빅솔론에 바로
+            올리기’로 한꺼번에 올리면 키오스크에도 바뀌어요.
           </p>
         </section>
       </div>
@@ -971,8 +971,7 @@ function AddProductForm({
         </div>
       </div>
       <p className="rounded-2xl bg-soda-100 px-3 py-2 text-xs leading-relaxed text-soda-700">
-        💡 키오스크에서 팔려면 <b>빅솔론에도</b> 있어야 해요. 여기서 추가한 상품은 ‘엑셀 · 빅솔론’의 ‘반영 필요’에 올라가니 대량등록 엑셀로 한 번에 올리면 돼요. 바코드·사진은
-        상품을 열어서 넣어요.
+        💡 여기서 추가한 상품은 ‘엑셀 · 빅솔론’의 <b>‘빅솔론에 바로 올리기’</b>로 한꺼번에 올리면 키오스크에서 팔려요. 바코드·사진은 상품을 열어서 넣어요.
       </p>
       {error && (
         <p className="rounded-2xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">

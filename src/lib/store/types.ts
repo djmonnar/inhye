@@ -146,6 +146,8 @@ export interface DataStore {
   kioskUploadCheck(unitPrice: UnitPriceMode): Promise<KioskUploadPreview>;
   /** 미리 확인에서 고른 상품 올리기 — 값이 달라졌으면 거절해요 */
   kioskUploadApply(unitPrice: UnitPriceMode, picks: { id: string; sig: string }[]): Promise<KioskUploadResult>;
+  /** 상품 하나를 빅솔론에 바로 올리기 (관리자만) — 상품을 저장하면서. ‘반영 필요’인 상품만 받아요 */
+  kioskUploadOne(productId: string): Promise<KioskUploadResult>;
   /** 앱 사진을 빅솔론에 올리기 (빅솔론에 사진이 없는 상품만) */
   kioskPhotoUpload(): Promise<KioskPhotoUploadResult>;
   /** 마지막 가져오기 이후 매출을 받아와요 (서버가 기간을 정해요). from(YYYY-MM-DD)을 주면 그날부터. */
