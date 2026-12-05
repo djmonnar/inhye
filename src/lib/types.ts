@@ -383,6 +383,68 @@ export interface GoodsSyncResult {
   failed: { name: string; why: string }[];
   /** 빅솔론 상품 사진 받기 (같은 로그인으로, 하루 100장까지) */
   photos?: PhotoSyncResult;
+  /** 프린터 상태 (같은 로그인으로 한 번) */
+  printers?: PrinterCheck;
+  demo?: boolean;
+}
+/** 빅솔론 관리자 사이트 작업 기록 종류 (pos_sync_runs.source) */
+export type KioskRunKind = "goods" | "images" | "printer" | "upload" | "photo-up";
+/** 빅솔론 프린터 상태 한 번 읽은 결과 */
+export interface PrinterCheck {
+  printers: import("./kioskPrinter").KioskPrinter[];
+  /** 알릴 프린터 (용지 부족·없음·덮개·오류로 바뀐 것) */
+  alerts: import("./kioskPrinter").KioskPrinter[];
+  /** 못 읽은 까닭 */
+  error?: string;
+}
+
+/** 빅솔론에 바로 올리기 — 미리 확인 한 줄 */
+export interface KioskUploadRow {
+  /** 상품 id */
+  id: string;
+  name: string;
+  /** create = 빅솔론에 새로 · modify = 고치기 · same = 값이 이미 같아요 · error = 못 올려요 */
+  status: "create" | "modify" | "same" | "error";
+  /** 고칠 빅솔론 상품 코드 (새로 만들 땐 null) */
+  code: string | null;
+  /** 바뀌는 칸: 빅솔론 지금 값 → 올릴 값 */
+  changes: { label: string; from: string; to: string }[];
+  /** 못 올리는 까닭 */
+  why?: string;
+  /** 참고 (코드가 없어서 이름·바코드로 찾은 상품 등) */
+  note?: string;
+  /** 미리 확인한 값 그대로인지 올릴 때 다시 맞춰 보는 표시 */
+  sig: string;
+}
+export interface KioskUploadPreview {
+  rows: KioskUploadRow[];
+  /** 아직 한 번도 올려 본 적이 없어요 → 처음엔 1개만 */
+  firstTime: boolean;
+  /** 한 번에 올릴 수 있는 수 */
+  max: number;
+  demo?: boolean;
+}
+export interface KioskUploadResult {
+  /** 빅솔론에 보낸 상품 */
+  sent: number;
+  /** 다시 받아서 값이 맞는 걸 확인한 상품 (반영 완료로 바뀜) */
+  verified: number;
+  /** 그중 빅솔론에 새로 생긴 상품 */
+  created: number;
+  /** 값이 이미 같아서 반영 완료로만 바꾼 상품 */
+  same: number;
+  failed: { name: string; why: string }[];
+  /** 꼭 읽어야 하는 안내 (올리지 않은 상품이 바뀜 등) */
+  warnings: string[];
+  demo?: boolean;
+}
+export interface KioskPhotoUploadResult {
+  /** 올리고 빅솔론에서 확인한 사진 */
+  sent: number;
+  failed: number;
+  /** 아직 안 올린 사진 */
+  left: number;
+  note?: string;
   demo?: boolean;
 }
 

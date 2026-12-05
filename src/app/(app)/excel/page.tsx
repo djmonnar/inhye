@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileSpreadsheet, FileUp, ImageDown, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { Download, FileSpreadsheet, FileUp, ImageDown, Printer, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
@@ -16,10 +16,12 @@ import {
   type ParsedSheet,
   type UnitPriceMode,
 } from "@/lib/excel";
-import { BIXOLON_PHOTOS_PER_DAY } from "@/lib/config";
+import { BIXOLON_PHOTOS_PER_DAY, IS_DEMO } from "@/lib/config";
 import { isWebBarcode, needsKioskSync, relTime } from "@/lib/format";
-import { useLastGoodsSync, useLastPhotoSync, usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
+import { decodePrinters, needsCare, printerSummary } from "@/lib/kioskPrinter";
+import { useLastGoodsSync, useLastPhotoSync, useLastPrinterCheck, usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
 import { store } from "@/lib/store";
+import { KioskUpload } from "@/components/KioskUpload";
 import { emptySupplier } from "@/components/SupplierSheet";
 
 type Scope = "dirty" | "all" | "active";
@@ -33,6 +35,9 @@ export default function ExcelPage() {
   const { data: pos } = usePosStatus();
   const { data: goodsRun, refetch: refetchGoodsRun } = useLastGoodsSync();
   const { data: photoRun, refetch: refetchPhotoRun } = useLastPhotoSync();
+  const { data: printerRun, refetch: refetchPrinterRun } = useLastPrinterCheck();
+  const printers = printerRun?.ok ? decodePrinters(printerRun.error) : null;
+  const printerCare = Boolean(printers?.some((p) => needsCare(p.status)));
   const isAdmin = user?.role === "admin";
 
   const [scope, setScope] = useState<Scope>("dirty");
@@ -117,7 +122,7 @@ export default function ExcelPage() {
     setGoodsBusy(true);
     try {
       const r = await store().syncBixolonGoods();
-      await Promise.all([refresh("products"), refetchGoodsRun(), refetchPhotoRun()]);
+      await Promise.all([refresh("products"), refetchGoodsRun(), refetchPhotoRun(), refetchPrinterRun()]);
       const odd = r.skipped.length + r.failed.length;
       const photos = r.photos?.saved ? ` · 사진 ${r.photos.saved}장` : "";
       toast(
@@ -127,7 +132,7 @@ export default function ExcelPage() {
         "wow",
       );
     } catch (e) {
-      await Promise.all([refetchGoodsRun(), refetchPhotoRun()]);
+      await Promise.all([refetchGoodsRun(), refetchPhotoRun(), refetchPrinterRun()]);
       toast(e instanceof Error ? e.message : "빅솔론 상품을 맞추지 못했어요", "sad");
     } finally {
       setGoodsBusy(false);
@@ -182,7 +187,7 @@ export default function ExcelPage() {
               <p className="font-cute text-lg">빅솔론 상품 자동 맞추기</p>
               <p className="text-sm text-ink-soft">
                 {pos?.goodsLogin
-                  ? "매일 아침 6시쯤 빅솔론 상품 목록을 받아 앱에 맞춰요. 새 상품은 등록하고, 이름·분류·판매가·사용·바코드가 바뀌면 앱도 바꿔요. 상품 사진도 받아요."
+                  ? "매일 아침 6시쯤 빅솔론 상품 목록을 받아 앱에 맞춰요. 새 상품은 등록하고, 이름·분류·판매가·사용·바코드가 바뀌면 앱도 바꿔요. 상품 사진도 받고, 프린터 상태도 봐요."
                   : "꺼져 있어요. 빅솔론 관리자 사이트 아이디·비밀번호를 Vercel에 넣으면 매일 아침 자동으로 맞춰요."}
               </p>
             </div>
@@ -222,6 +227,23 @@ export default function ExcelPage() {
               </div>
             </div>
           )}
+          {printerRun && printerRun.ok !== null && (
+            <div
+              className={`flex gap-2.5 rounded-2xl p-3 text-sm ${printerRun.ok === false || printerCare ? "bg-danger/10 text-danger" : "bg-cream text-ink-soft"}`}
+              role={printerCare ? "alert" : undefined}
+            >
+              <Printer size={18} className="mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">
+                  키오스크 프린터: {relTime(printerRun.started_at)} · {printers ? printerSummary(printers) : "상태를 못 읽었어요"}
+                </p>
+                {printerRun.ok === false && printerRun.error && <p className="mt-1 text-xs">{printerRun.error}</p>}
+                {printers && printers.length === 0 && (
+                  <p className="mt-1 text-xs">프린터가 빅솔론 원격 관리에 등록돼 있어야 상태가 보여요.</p>
+                )}
+              </div>
+            </div>
+          )}
           {isAdmin && pos?.goodsLogin && (
             <button type="button" className="btn-soft w-full" disabled={goodsBusy} onClick={syncGoodsNow}>
               <RefreshCw size={18} className={goodsBusy ? "animate-spin" : undefined} />
@@ -237,8 +259,12 @@ export default function ExcelPage() {
           <p className="text-xs text-ink-faint">
             원가·재고·구매처는 건드리지 않아요. 앱에서 고치고 아직 빅솔론에 안 올린 상품(반영 필요)은 덮지 않고 건너뛰어요.
             사진은 앱에 사진이 없는 상품만 하루 {BIXOLON_PHOTOS_PER_DAY}장까지 받아요 — 앱에서 넣은 사진은 그대로 두고, 앱에서 지운 사진은 다시 안 넣어요.
+            프린터 상태는 매일 아침과 ‘지금 맞추기’ 때 한 번 읽어요 — 용지 부족·없음·덮개 열림·오류로 바뀌면 알림을 보내요.
           </p>
         </section>
+
+        {/* 빅솔론에 바로 올리기 (관리자, 누를 때만) */}
+        {isAdmin && (IS_DEMO || pos?.goodsLogin) && <KioskUpload unitPrice={unitPrice} onUnitPrice={setUnitPrice} dirtyCount={dirty.length} />}
 
         {/* 내보내기 */}
         <section className="card space-y-4 p-4">

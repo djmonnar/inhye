@@ -23,7 +23,8 @@ import { Loading, NewBadge, ProductThumb, Sheet } from "@/components/ui";
 import { SHOP_NAME } from "@/lib/config";
 import { needsKioskSync, num, relTime, stockLevel, won } from "@/lib/format";
 import { actDay, kstToday } from "@/lib/day";
-import { useCctvStatus, useMoves, useOrders, usePosSales, usePrintJobs, useProducts } from "@/lib/queries";
+import { decodePrinters, needsCare, printerLine } from "@/lib/kioskPrinter";
+import { useCctvStatus, useLastPrinterCheck, useMoves, useOrders, usePosSales, usePrintJobs, useProducts } from "@/lib/queries";
 
 function greeting() {
   const h = new Date().getHours();
@@ -46,6 +47,13 @@ export default function HomePage() {
   const { data: orders = [] } = useOrders();
   // 매장 CCTV는 관리자만 (손님이 찍힌 화면) — 노트북이 켜져 있는지 같이 보여 줘요
   const { data: cctv } = useCctvStatus(user?.role === "admin");
+  // 키오스크 프린터 (빅솔론 — 매일 아침 한 번 읽은 것). 이틀 넘은 기록은 믿지 않아요
+  const { data: printerRun } = useLastPrinterCheck();
+  const [openedAt] = useState(() => Date.now());
+  const printerCare = useMemo(() => {
+    if (!printerRun?.ok || openedAt - Date.parse(printerRun.started_at) > 36 * 3600_000) return [];
+    return (decodePrinters(printerRun.error) ?? []).filter((p) => needsCare(p.status));
+  }, [printerRun, openedAt]);
   const [chatOpen, setChatOpen] = useState(false);
   const [kstDay] = useState(kstToday);
   const orderAlert = useMemo(() => {
@@ -166,6 +174,18 @@ export default function HomePage() {
           <ChevronRight className="text-ink-soft" />
         </Link>
       )}
+      {printerCare.length > 0 && printerRun && (
+        <Link href="/excel" className="card flex items-center gap-3 border-danger/40 bg-danger/10 p-4" role="alert">
+          <Printer className="shrink-0 text-danger" />
+          <div className="min-w-0 flex-1">
+            <p className="font-cute text-lg">키오스크 프린터를 확인해 주세요</p>
+            <p className="text-sm text-ink-soft">
+              {printerLine(printerCare)} · {relTime(printerRun.started_at)} 확인
+            </p>
+          </div>
+          <ChevronRight className="text-ink-soft" />
+        </Link>
+      )}
       {printWaiting > 0 && (
         <Link href="/print-station" className="card flex items-center gap-3 border-berry-200 bg-berry-50 p-4">
           <Printer className="shrink-0 text-berry-600" />
@@ -181,7 +201,7 @@ export default function HomePage() {
           <FileSpreadsheet className="shrink-0 text-soda-700" />
           <div className="flex-1">
             <p className="font-cute text-lg">빅솔론에 반영할 상품 {stats.kiosk}개</p>
-            <p className="text-sm text-ink-soft">새로 등록·수정한 상품을 대량등록 엑셀로 내보내세요</p>
+            <p className="text-sm text-ink-soft">새로 등록·수정한 상품을 빅솔론에 바로 올리거나 엑셀로 내보내세요</p>
           </div>
           <ChevronRight className="text-ink-soft" />
         </Link>

@@ -61,7 +61,7 @@ export function planPhotos(goods: BixolonGoods[], products: PhotoProduct[]): Pho
 
 type Sharp = (typeof import("sharp"))["default"];
 let sharpLib: Sharp | null | undefined;
-async function loadSharp(): Promise<Sharp | null> {
+export async function loadSharp(): Promise<Sharp | null> {
   if (sharpLib === undefined) {
     try {
       sharpLib = (await import("sharp")).default;

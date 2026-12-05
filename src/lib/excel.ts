@@ -37,7 +37,8 @@ async function loadExcel() {
 
 const yn = (b: boolean) => (b ? "Y" : "N");
 
-function kioskRow(p: Product, unitPrice: UnitPriceMode): string[] {
+/** 대량등록 양식 한 줄(16칸, KIOSK_COLUMNS 순서) — 빈 칸은 "" */
+export function kioskRow(p: Product, unitPrice: UnitPriceMode): string[] {
   return [
     p.kiosk_code ?? "",
     p.name,
@@ -64,6 +65,11 @@ const border = { top: thin, left: thin, bottom: thin, right: thin };
 const font = { name: "맑은 고딕", size: 9 };
 
 export async function buildKioskWorkbook(products: Product[], unitPrice: UnitPriceMode): Promise<Blob> {
+  return buildKioskSheet(products.map((p) => kioskRow(p, unitPrice)));
+}
+
+/** 같은 양식을 이미 만든 줄(16칸)로 — 서버의 ‘빅솔론에 바로 올리기’도 써요 */
+export async function buildKioskSheet(rows: string[][]): Promise<Blob> {
   const ExcelJS = await loadExcel();
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Sheet1");
@@ -80,9 +86,9 @@ export async function buildKioskWorkbook(products: Product[], unitPrice: UnitPri
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: col === 1 };
   });
 
-  for (const p of products) {
+  for (const cells of rows) {
     // 빈 칸은 진짜 빈 셀로 (양식 원본과 동일)
-    const row = ws.addRow(kioskRow(p, unitPrice).map((v) => (v === "" ? null : v)));
+    const row = ws.addRow(cells.map((v) => (v === "" ? null : v)));
     row.height = 20.1;
     for (let col = 1; col <= KIOSK_COLUMNS.length; col++) {
       const cell = row.getCell(col);

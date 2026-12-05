@@ -21,6 +21,7 @@
  *   BIXOLON_LOGIN_PASSWORD  비밀번호 (Sensitive로)
  */
 
+import type { KioskPrinter } from "../kioskPrinter";
 import { PosNotReady } from "./bixolon";
 
 const BASE = "https://api.bixolon-pos.com/api";
@@ -210,6 +211,133 @@ export async function goodsImage(s: AdminSession, goodsId: number): Promise<Good
   if (!bytes.length) return { ok: false, permanent: true, why: "빅솔론에 사진이 없어요" };
   if (bytes.length > MAX_IMAGE_BYTES) return { ok: false, permanent: true, why: "사진이 너무 커요 (10MB 넘음)" };
   return { ok: true, bytes, type };
+}
+
+// ---------------------------------------------------------------------------
+// 2026-12-06 사장님 결정으로 넓힌 것 — ① 프린터 상태 읽기 ② 앱에서 고친 상품을 빅솔론에 올리기(엑셀 2단계) ③ 사진 올리기
+// 주소·모양은 관리자 사이트 화면 코드에서 읽은 것 (실제 응답은 처음 써 볼 때 확인 — bixolon.md)
+//   GET  {BASE}/v2/extra/mdm/printer/status              → [{ printerName, printerModelName, deviceName, status, statusStartedAt, ... }]
+//   GET  {BASE}/v2/user/codes/goods-category?categoryDepthType=MINOR → { codes: [{ categoryId, categoryName }] }
+//   POST {BASE}/v2/master/goods/excel        (multipart file)   → 읽기만: [{ code, name, categoryName, sellingPrice, ..., errorReasons[] }]
+//   POST {BASE}/v2/master/goods/excel/data   (JSON 줄 배열)     → 적용: 저장하지 못한 줄만 돌려줘요
+//   POST {BASE}/v2/master/goods/{id}/image   (multipart imageFile)
+// 올리기·사진은 **관리자가 버튼을 눌렀을 때만** — 자동으로는 절대 부르지 않아요.
+// ---------------------------------------------------------------------------
+
+/** 읽기 요청이 거절됐을 때 — 권한이 없는 것일 수도, 잠깐 막힌 것일 수도 있어요 */
+async function refused(res: Response, what: string): Promise<Error> {
+  const why = await bixolonMessage(res);
+  const hint = res.status === 403 ? " 이 계정에 권한이 없거나 빅솔론이 잠시 막은 것일 수 있어요." : "";
+  return new Error(`빅솔론에서 ${what} (HTTP ${res.status}${why ? ` · ${why}` : ""}).${hint}`);
+}
+
+/** 배열이 바로 오거나 { data | codes | content: [...] } 안에 와요 */
+function listOf(body: unknown): Record<string, unknown>[] | null {
+  if (Array.isArray(body)) return body as Record<string, unknown>[];
+  const o = body as { data?: unknown; codes?: unknown; content?: unknown } | null;
+  for (const v of [o?.data, o?.codes, o?.content]) if (Array.isArray(v)) return v as Record<string, unknown>[];
+  return null;
+}
+
+/** 빅솔론 원격 관리에 등록된 프린터 상태 (요청 한 번). 등록된 프린터가 없으면 빈 목록 */
+export async function printerStatus(s: AdminSession): Promise<KioskPrinter[]> {
+  const res = await fetch(`${BASE}/v2/extra/mdm/printer/status`, {
+    headers: { accept: "application/json", ...s.headers },
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 429) throw blocked(res.status);
+  if (!res.ok) throw await refused(res, "프린터 상태를 받지 못했어요");
+  const rows = listOf(await res.json().catch(() => null));
+  if (!rows) throw new Error("빅솔론 프린터 상태 모양이 예상과 달라요. 관리자 사이트가 바뀌었을 수 있어요 — 개발 쪽에서 확인이 필요해요.");
+  return rows.map((r) => ({
+    name: str(r.printerName) || str(r.name) || "프린터",
+    model: str(r.printerModelName) || str(r.modelName),
+    device: str(r.deviceName),
+    status: (str(r.status) || "UNKNOWN").toUpperCase(),
+    since: str(r.statusStartedAt) || null,
+  }));
+}
+
+export interface GoodsCategoryCode {
+  categoryId: number;
+  categoryName: string;
+}
+
+/** 상품 분류(가장 아래 단계) — 엑셀의 분류 이름을 빅솔론 분류 번호로 바꿀 때 써요 */
+export async function goodsCategories(s: AdminSession): Promise<GoodsCategoryCode[]> {
+  const res = await fetch(`${BASE}/v2/user/codes/goods-category?categoryDepthType=MINOR`, {
+    headers: { accept: "application/json", ...s.headers },
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 429) throw blocked(res.status);
+  if (!res.ok) throw await refused(res, "상품 분류를 받지 못했어요");
+  const rows = listOf(await res.json().catch(() => null));
+  if (!rows) throw new Error("빅솔론 상품 분류 모양이 예상과 달라요. 관리자 사이트가 바뀌었을 수 있어요 — 개발 쪽에서 확인이 필요해요.");
+  const out: GoodsCategoryCode[] = [];
+  for (const r of rows) {
+    const id = Number(r.categoryId);
+    const name = str(r.categoryName);
+    if (Number.isFinite(id) && name) out.push({ categoryId: id, categoryName: name });
+  }
+  return out;
+}
+
+/**
+ * 대량등록 엑셀을 빅솔론이 **읽기만** 해요 (관리자 사이트 ‘상품 일괄 등록’에서 파일을 고른 직후와 같아요 — 아직 저장 안 됨).
+ * 빅솔론이 읽은 줄을 그대로 돌려줘요.
+ */
+export async function goodsExcelParse(s: AdminSession, file: Blob, filename: string): Promise<Record<string, unknown>[]> {
+  const form = new FormData();
+  form.append("file", file, filename);
+  const res = await fetch(`${BASE}/v2/master/goods/excel`, {
+    method: "POST",
+    headers: { accept: "application/json", ...s.headers },
+    body: form,
+    cache: "no-store",
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (res.status === 429) throw blocked(res.status);
+  if (!res.ok) throw await refused(res, "엑셀을 읽어 주지 않았어요");
+  const rows = listOf(await res.json().catch(() => null));
+  if (!rows) throw new Error("빅솔론이 엑셀을 읽은 결과 모양이 예상과 달라요. 관리자 사이트가 바뀌었을 수 있어요 — 개발 쪽에서 확인이 필요해요.");
+  return rows;
+}
+
+/**
+ * 읽은 줄을 **빅솔론에 저장**해요 (‘상품 일괄 등록’의 저장 버튼) — 키오스크 상품이 바뀌어요.
+ * 저장하지 못한 줄만 돌려줘요 (다 됐으면 빈 목록).
+ */
+export async function goodsExcelApply(s: AdminSession, rows: unknown[]): Promise<Record<string, unknown>[]> {
+  const res = await fetch(`${BASE}/v2/master/goods/excel/data`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", ...s.headers },
+    body: JSON.stringify(rows),
+    cache: "no-store",
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (res.status === 429) throw blocked(res.status);
+  if (!res.ok) throw await refused(res, "상품을 저장해 주지 않았어요");
+  const failed = listOf(await res.json().catch(() => null));
+  // 모양을 모르면 ‘다 됐다’고 믿지 않아요 — 부른 쪽이 다시 받아서 확인해요
+  return failed ?? [];
+}
+
+/** 상품 사진 한 장 올리기 (JPEG) — 키오스크의 그 상품 사진이 바뀌어요 */
+export async function goodsImageUpload(s: AdminSession, goodsId: number, jpeg: Uint8Array): Promise<{ ok: true } | { ok: false; why: string }> {
+  const form = new FormData();
+  form.append("imageFile", new Blob([jpeg as BlobPart], { type: "image/jpeg" }), "photo.jpg");
+  const res = await fetch(`${BASE}/v2/master/goods/${goodsId}/image`, {
+    method: "POST",
+    headers: { accept: "application/json", ...s.headers },
+    body: form,
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 403 || res.status === 429) throw blocked(res.status);
+  if (!res.ok) return { ok: false, why: `HTTP ${res.status}${await bixolonMessage(res).then((m) => (m ? ` · ${m}` : ""))}` };
+  return { ok: true };
 }
 
 /** 빅솔론 상품정보 엑셀(.xlsx) 그대로 — 로그인부터 로그아웃까지 한 번에 */

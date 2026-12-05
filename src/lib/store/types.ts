@@ -30,6 +30,10 @@ import type {
   PosSyncResult,
   PosSyncRun,
   GoodsSyncResult,
+  KioskPhotoUploadResult,
+  KioskRunKind,
+  KioskUploadPreview,
+  KioskUploadResult,
   PriceInput,
   PriceLog,
   PrintJob,
@@ -47,6 +51,7 @@ import type {
   Supplier,
   SupplierInput,
 } from "../types";
+import type { UnitPriceMode } from "../excel";
 
 export interface DataStore {
   mode: "supabase" | "demo";
@@ -132,9 +137,17 @@ export interface DataStore {
   posStatus(): Promise<PosStatus>;
   /** 빅솔론 상품 목록 맞추기를 지금 한 번 (관리자만 — 평소엔 매일 아침 자동) */
   syncBixolonGoods(): Promise<GoodsSyncResult>;
-  /** 마지막 빅솔론 상품 맞추기 기록 (자동·지금 맞추기 둘 다) */
-  /** 빅솔론 상품 맞추기(goods) 또는 상품 사진 받기(images)의 마지막 기록 */
-  lastGoodsSync(kind?: "goods" | "images"): Promise<PosSyncRun | null>;
+  /**
+   * 빅솔론 관리자 사이트 작업의 마지막 기록 (자동·누른 것 둘 다):
+   * goods = 상품 맞추기, images = 사진 받기, printer = 프린터 상태, upload = 바로 올리기, photo-up = 사진 올리기
+   */
+  lastGoodsSync(kind?: KioskRunKind): Promise<PosSyncRun | null>;
+  /** 빅솔론에 바로 올리기 — 미리 확인 (관리자만, 빅솔론에 저장 안 함) */
+  kioskUploadCheck(unitPrice: UnitPriceMode): Promise<KioskUploadPreview>;
+  /** 미리 확인에서 고른 상품 올리기 — 값이 달라졌으면 거절해요 */
+  kioskUploadApply(unitPrice: UnitPriceMode, picks: { id: string; sig: string }[]): Promise<KioskUploadResult>;
+  /** 앱 사진을 빅솔론에 올리기 (빅솔론에 사진이 없는 상품만) */
+  kioskPhotoUpload(): Promise<KioskPhotoUploadResult>;
   /** 마지막 가져오기 이후 매출을 받아와요 (서버가 기간을 정해요). from(YYYY-MM-DD)을 주면 그날부터. */
   posSync(from?: string): Promise<PosSyncResult>;
   /** 재고 자동 차감(10분마다) 켜기·끄기 — 관리자 */

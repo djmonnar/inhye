@@ -33,6 +33,9 @@ import type {
   PosSyncResult,
   PosSyncRun,
   GoodsSyncResult,
+  KioskPhotoUploadResult,
+  KioskUploadPreview,
+  KioskUploadResult,
   PriceLog,
   PrintJob,
   PrintStation,
@@ -572,15 +575,34 @@ export function createSupabaseStore(): DataStore {
     },
 
     async lastGoodsSync(kind = "goods") {
+      const source = {
+        goods: "bixolon-goods",
+        images: "bixolon-images",
+        printer: "bixolon-printer",
+        upload: "bixolon-upload",
+        "photo-up": "bixolon-photo-up",
+      }[kind];
       const { data, error } = await sb
         .from("pos_sync_runs")
         .select("id, source, started_at, finished_at, ok, fetched, inserted, applied, unmatched, error")
-        .eq("source", kind === "images" ? "bixolon-images" : "bixolon-goods")
+        .eq("source", source)
         .order("started_at", { ascending: false })
         .limit(1)
         .maybeSingle();
       if (error) fail(error);
       return (data as PosSyncRun | null) ?? null;
+    },
+
+    async kioskUploadCheck(unitPrice) {
+      return api<KioskUploadPreview>("/api/pos/upload", "POST", { mode: "check", unitPrice });
+    },
+
+    async kioskUploadApply(unitPrice, picks) {
+      return api<KioskUploadResult>("/api/pos/upload", "POST", { mode: "apply", unitPrice, picks });
+    },
+
+    async kioskPhotoUpload() {
+      return api<KioskPhotoUploadResult>("/api/pos/upload", "POST", { mode: "photos" });
     },
 
     async posSync(from) {

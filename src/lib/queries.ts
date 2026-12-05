@@ -47,6 +47,19 @@ export function useLastPhotoSync() {
   return useQuery({ queryKey: ["pos", "photo-run"], queryFn: () => store().lastGoodsSync("images"), retry: false });
 }
 
+/** 빅솔론 프린터 상태 마지막 기록 (매일 아침 + ‘지금 맞추기’) */
+export function useLastPrinterCheck() {
+  return useQuery({ queryKey: ["pos", "printer-run"], queryFn: () => store().lastGoodsSync("printer"), retry: false });
+}
+
+/** 빅솔론에 바로 올리기 · 사진 올리기 마지막 기록 */
+export function useLastKioskUpload() {
+  return useQuery({ queryKey: ["pos", "upload-run"], queryFn: () => store().lastGoodsSync("upload"), retry: false });
+}
+export function useLastKioskPhotoUpload() {
+  return useQuery({ queryKey: ["pos", "photo-up-run"], queryFn: () => store().lastGoodsSync("photo-up"), retry: false });
+}
+
 export function usePosStatus() {
   return useQuery({ queryKey: ["pos", "status"], queryFn: () => store().posStatus(), retry: false });
 }

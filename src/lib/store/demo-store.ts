@@ -21,7 +21,8 @@ import type {
   SupplierInput,
 } from "../types";
 import { kstToday, tidyOrder } from "../day";
-import { cleanBarcodeInput, nextStoreBarcodes, STORE_CODE_LENGTHS } from "../format";
+import { cleanBarcodeInput, needsKioskSync, nextStoreBarcodes, STORE_CODE_LENGTHS, won } from "../format";
+import { encodePrinters } from "../kioskPrinter";
 import { buildShipNotice, isShipNoticeAsk, shipNoticeNote } from "../shipNotice";
 import { StoreError, type DataStore } from "./types";
 
@@ -206,6 +207,13 @@ function readUser(): AppUser | null {
 }
 
 let demoGoodsRun: PosSyncRun | null = null;
+/** 체험 모드: 프린터 상태·바로 올리기 기록 모양만 */
+let demoPrinterRun: PosSyncRun | null = null;
+let demoUploadRun: PosSyncRun | null = null;
+const demoRun = (source: string, patch: Partial<PosSyncRun> = {}): PosSyncRun => {
+  const now = new Date().toISOString();
+  return { id: `demo-${source}`, source, started_at: now, finished_at: now, ok: true, fetched: 0, inserted: 0, applied: 0, unmatched: 0, error: null, ...patch };
+};
 /** 체험 모드: 재고 자동 차감 스위치 모양만 (빅솔론에 접속하지 않아요) */
 let demoAutoStock = false;
 const demoAuto = (): AutoStockStatus => ({ ready: true, on: demoAutoStock, checkedAt: null, lastAt: null, lastError: null });
@@ -670,11 +678,47 @@ export function createDemoStore(): DataStore {
       const now = new Date().toISOString();
       demoGoodsRun = { id: "demo-goods", source: "bixolon-goods", started_at: now, finished_at: now, ok: true, fetched: n, inserted: 0, applied: 0, unmatched: 0, error: null };
       demoPhotoRun = { id: "demo-photos", source: "bixolon-images", started_at: now, finished_at: now, ok: true, fetched: 0, inserted: 0, applied: 0, unmatched: 0, error: null };
+      demoPrinterRun = demoRun("bixolon-printer", {
+        fetched: 1,
+        error: encodePrinters([{ name: "영수증 프린터 (예시)", model: "SRP-330", device: "키오스크", status: "NORMAL", since: null }]),
+      });
       return result;
     },
 
     async lastGoodsSync(kind = "goods") {
+      if (kind === "printer") return demoPrinterRun;
+      if (kind === "upload") return demoUploadRun;
+      if (kind === "photo-up") return null;
       return kind === "images" ? demoPhotoRun : demoGoodsRun;
+    },
+
+    async kioskUploadCheck() {
+      // 체험 모드: 빅솔론에 접속하지 않아요 — 화면을 볼 수 있게 ‘반영 필요’ 상품으로 예시만 만들어요
+      const dirty = (await store.listProducts()).filter(needsKioskSync);
+      return {
+        demo: true,
+        firstTime: demoUploadRun === null,
+        max: 100,
+        rows: dirty.map((p) => ({
+          id: p.id,
+          name: p.name,
+          status: p.kiosk_code ? ("modify" as const) : ("create" as const),
+          code: p.kiosk_code,
+          changes: p.kiosk_code ? [{ label: "판매가", from: "빅솔론 값 (예시)", to: won(p.sale_price) }] : [],
+          note: p.kiosk_code ? undefined : `${p.category || "기타"} · ${won(p.sale_price)}`,
+          sig: `demo-${p.kiosk_changed_at}`,
+        })),
+      };
+    },
+
+    async kioskUploadApply(_unitPrice, picks) {
+      await store.markKioskSynced(picks.map((k) => k.id));
+      demoUploadRun = demoRun("bixolon-upload", { fetched: picks.length, applied: picks.length });
+      return { demo: true, sent: picks.length, verified: picks.length, created: 0, same: 0, failed: [], warnings: [] };
+    },
+
+    async kioskPhotoUpload() {
+      return { demo: true, sent: 0, failed: 0, left: 0, note: "체험 모드라 빅솔론에 접속하지 않았어요." };
     },
 
     async posSync() {

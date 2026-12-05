@@ -46,6 +46,7 @@ const STATUS = [
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "바코드 라벨 · 가격표 → Xprinter로 인쇄 (PC 인쇄 창 · 안드로이드 USB 직접)" },
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "폰(아이폰 포함)에서 보내면 노트북 인쇄 스테이션이 자동 인쇄" },
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "빅솔론 매출 API(매장키) → 팔린 만큼 재고 자동 차감 + 매출 통계" },
+  { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "엑셀 화면에서 빅솔론에 바로 올리기(미리 확인 → 올리기) · 키오스크 프린터 용지 알림" },
   { tone: "bg-butter-100 text-butter-700", mark: "파일만 주시면", text: "히엘페이 정산 엑셀 → 일/월 카드 매출 · 수수료" },
   { tone: "bg-berry-100 text-berry-700", mark: "업체 협조 필요", text: "히엘페이 결제 내역 자동 연동 (공개 API 없음)" },
 ];

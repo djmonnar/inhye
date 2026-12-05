@@ -8,15 +8,18 @@
  * - 원가는 안 가져와요 — 원가는 앱(원가표)이 원본이고, 빅솔론 ‘상품단가’엔 판매가가 들어 있을 수도 있어요.
  * - 재고는 안 건드려요 (빅솔론은 이 매장 재고를 안 세요). 앱에만 있는 상품도 그대로 둬요(지우지 않아요).
  * 실행 기록은 pos_sync_runs(source = 'bixolon-goods')에 남겨요: fetched=파일 줄, inserted=새 상품, applied=수정, unmatched=건너뜀.
- * 맞춘 뒤 같은 로그인으로 상품 사진도 받아요(goods-photos.ts, 하루 100장까지 — 기록은 source = 'bixolon-images').
+ * 맞춘 뒤 같은 로그인으로 프린터 상태를 한 번 읽고(kiosk-printer.ts — 기록은 source = 'bixolon-printer'),
+ * 상품 사진도 받아요(goods-photos.ts, 하루 100장까지 — 기록은 source = 'bixolon-images').
  */
 
 import { parseProductBuffer, planImport } from "../excel";
 import { AUTO_TAG, needsKioskSync } from "../format";
+import { printerLine } from "../kioskPrinter";
 import type { BulkProductRow, GoodsSyncResult, Product } from "../types";
 import { adminClient } from "./admin";
 import { goodsExcel, goodsLoginReady, withAdminSession } from "./bixolon-admin";
 import { syncPhotos } from "./goods-photos";
+import { checkPrinters } from "./kiosk-printer";
 import { kstDay } from "./pos";
 
 export const GOODS_SOURCE = "bixolon-goods";
@@ -151,6 +154,8 @@ export async function syncGoodsNow(opts: { photoBudgetMs: number }): Promise<Goo
       const result = await applyGoodsFile(await goodsExcel(s));
       await recordGoods(db, run?.id, result);
       recorded = true;
+      // 프린터 상태 — 같은 로그인으로 한 번 (못 읽어도 나머지는 그대로)
+      result.printers = await checkPrinters(s, db);
       if (opts.photoBudgetMs > 0) {
         result.photos = await syncPhotos(s, opts.photoBudgetMs).catch((e: unknown) => ({
           saved: 0,
@@ -216,6 +221,12 @@ export async function dailyGoodsSync(opts: { photoBudgetMs: number }, now = new 
   try {
     const synced = await syncGoodsNow(opts);
     await notify(synced).catch(() => undefined);
+    const alerts = synced.printers?.alerts ?? [];
+    if (alerts.length) {
+      await pushNote({ title: "키오스크 프린터를 확인해 주세요", body: printerLine(alerts).slice(0, 140), url: "/excel", tag: "kiosk-printer" }).catch(
+        () => undefined,
+      );
+    }
     return { synced };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "빅솔론 상품을 맞추지 못했어요.";
