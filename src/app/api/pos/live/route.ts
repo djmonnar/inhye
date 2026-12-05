@@ -1,6 +1,6 @@
 import { json, requireMember } from "@/lib/server/admin";
 import { fetchBixolonDay, PosNotReady } from "@/lib/server/bixolon";
-import { goodsInfoOf, kstDay, linkCodesByName, registerUnknownGoods } from "@/lib/server/pos";
+import { followBixolonChanges, goodsInfoOf, kstDay, linkCodesByName, registerUnknownGoods } from "@/lib/server/pos";
 import type { PosLive } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -32,9 +32,11 @@ export async function GET(req: Request) {
     const linked = await linkCodesByName(items).catch(() => 0);
     // 그래도 앱에 없는 빅솔론 상품은 자동 등록 (상품 등록은 빅솔론에서만)
     const created = await registerUnknownGoods(goodsInfoOf(lines)).catch(() => 0);
+    // 빅솔론에서 판매가·이름을 바꾼 상품은 앱도 맞춰요 (반영 필요 상품은 그대로)
+    const followed = await followBixolonChanges(lines).catch(() => 0);
     const live: PosLive = { day, fetchedAt: new Date().toISOString(), items };
     cache.set(day, live);
-    return json({ ...live, linked, created });
+    return json({ ...live, linked, created, followed });
   } catch (e) {
     if (e instanceof PosNotReady) return json({ error: e.message }, 501);
     return json({ error: e instanceof Error ? e.message : "빅솔론에서 받아오지 못했어요." }, 502);

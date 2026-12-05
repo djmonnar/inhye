@@ -1,5 +1,5 @@
 import { adminClient } from "./admin";
-import { AUTO_TAG } from "../format";
+import { AUTO_TAG, needsKioskSync } from "../format";
 import { fetchBixolonDay, PosNotReady, type PosSaleLine } from "./bixolon";
 
 export interface PosSyncResult {
@@ -11,6 +11,8 @@ export interface PosSyncResult {
   days: string[];
   linked?: number;
   created?: number;
+  /** 빅솔론에서 바뀐 판매가·이름을 앱에도 맞춘 상품 수 */
+  followed?: number;
 }
 
 /** DB 오류를 사장님이 할 일이 보이는 문장으로 바꿔요. */
@@ -146,7 +148,63 @@ export async function syncBixolon(from?: string): Promise<PosSyncResult> {
 async function ingestWithLinks(lines: PosSaleLine[], days: string[]): Promise<PosSyncResult> {
   const linked = await linkCodesByName(lines.map((l) => ({ code: l.product_code, name: l.product_name }))).catch(() => 0);
   const created = await registerUnknownGoods(goodsInfoOf(lines)).catch(() => 0);
-  return { ...(await ingestPosSales("bixolon", lines, days)), linked, created };
+  const followed = await followBixolonChanges(lines).catch(() => 0);
+  return { ...(await ingestPosSales("bixolon", lines, days)), linked, created, followed };
+}
+
+const tidyName = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim();
+
+/**
+ * 빅솔론에서 판매가·이름을 바꾼 상품이 팔리면 앱도 따라 바꿔요 (2026-12-05, 공식 매출 API만 써요).
+ * - 빅솔론 상품 코드로 찾은 앱 상품만. 한 번도 안 팔린 상품은 안 보여요 → 전체는 엑셀 화면 ‘빅솔론에서 바로 받아오기’.
+ * - 앱에서 고치고 아직 빅솔론에 안 올린 상품(‘반영 필요’)은 건드리지 않아요 (앱 값이 더 새것).
+ * - 분류는 안 바꿔요: 매출 응답의 분류 이름(`인형 B`)이 상품 목록 엑셀(`B 인형`)과 모양이 달라서 (bixolon.md).
+ * - 판매가는 빅솔론의 `sellingPrice`만 믿어요 (금액÷수량은 할인이 섞여서 안 써요). 여러 날이면 가장 최근 날 값으로.
+ * - 바꾼 값은 빅솔론에서 온 거라 ‘반영 필요’가 되지 않게 반영 시각도 같이 맞춰요.
+ * 바꾼 상품 수를 돌려줘요.
+ */
+export async function followBixolonChanges(lines: PosSaleLine[]): Promise<number> {
+  const latest = new Map<string, { at: string; name: string; price: number | null }>();
+  for (const l of lines) {
+    if (!l.product_code) continue;
+    const raw = (l.raw ?? {}) as { sellingPrice?: unknown };
+    const price = typeof raw.sellingPrice === "number" && Number.isFinite(raw.sellingPrice) ? Math.round(raw.sellingPrice) : null;
+    const prev = latest.get(l.product_code);
+    if (!prev || l.sold_at >= prev.at) latest.set(l.product_code, { at: l.sold_at, name: tidyName(l.product_name), price });
+  }
+  if (!latest.size) return 0;
+
+  const db = adminClient();
+  const { data, error } = await db
+    .from("products")
+    .select("id, kiosk_code, name, sale_price, kiosk_changed_at, kiosk_synced_at")
+    .in("kiosk_code", [...latest.keys()]);
+  if (error) throw dbError(error);
+
+  let changed = 0;
+  for (const p of data ?? []) {
+    const bx = latest.get(p.kiosk_code as string);
+    if (!bx || needsKioskSync(p)) continue;
+    const patch: { name?: string; sale_price?: number } = {};
+    if (bx.name && bx.name !== tidyName(p.name as string)) patch.name = bx.name.slice(0, 200);
+    if (bx.price != null && bx.price > 0 && bx.price !== p.sale_price) patch.sale_price = bx.price;
+    if (!Object.keys(patch).length) continue;
+    // 읽은 뒤 누가 앱에서 고쳤으면(kiosk_changed_at이 달라짐) 덮지 않아요
+    const { data: upd, error: e1 } = await db
+      .from("products")
+      .update(patch)
+      .eq("id", p.id)
+      .eq("kiosk_changed_at", p.kiosk_changed_at)
+      .select("kiosk_changed_at")
+      .maybeSingle();
+    if (e1) throw dbError(e1);
+    if (!upd) continue;
+    // 트리거가 kiosk_changed_at을 지금으로 바꿨어요 → 반영 시각을 똑같이 맞춰 ‘반영 필요’가 안 되게
+    const { error: e2 } = await db.from("products").update({ kiosk_synced_at: upd.kiosk_changed_at }).eq("id", p.id);
+    if (e2) throw dbError(e2);
+    changed++;
+  }
+  return changed;
 }
 
 /** 빅솔론 판매 한 줄에서 상품 정보(분류·판매가·단가)를 꺼내요 */

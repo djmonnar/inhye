@@ -394,6 +394,8 @@ export interface PosLive {
   linked?: number;
   /** 앱에 없어서 자동 등록한 빅솔론 상품 수 */
   created?: number;
+  /** 빅솔론에서 바뀐 판매가·이름을 앱에도 맞춘 상품 수 */
+  followed?: number;
 }
 
 /** 정산용 기간 판매 (빅솔론 상품별 합계 + 상품 분류명) */
@@ -489,6 +491,8 @@ export interface PosSyncResult {
   linked?: number;
   /** 빅솔론 판매에 나와서 앱에 자동 등록한 상품 수 */
   created?: number;
+  /** 빅솔론에서 바뀐 판매가·이름을 앱에도 맞춘 상품 수 */
+  followed?: number;
 }
 
 /** 예약 주문 (꽃다발 등) */
