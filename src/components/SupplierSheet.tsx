@@ -4,22 +4,20 @@ import { useState } from "react";
 import { siteNameFromUrl } from "@/lib/format";
 import { useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
+import { KIND_LABEL, kindChoices } from "@/lib/supplierKind";
 import type { Supplier, SupplierInput, SupplierKind } from "@/lib/types";
 import { useToast } from "./providers";
 import { Field, Segmented, Sheet, Toggle } from "./ui";
 
-export const KIND_LABEL: Record<SupplierKind, string> = {
-  online: "온라인",
-  wholesale: "도매",
-  offline: "오프라인",
-  etc: "기타",
-};
+export { KIND_LABEL };
 
 export const KIND_STYLE: Record<SupplierKind, string> = {
   online: "bg-soda-100 text-soda-700",
-  wholesale: "bg-berry-100 text-berry-700",
-  offline: "bg-matcha-100 text-matcha-700",
-  etc: "bg-butter-100 text-butter-700",
+  band: "bg-matcha-100 text-matcha-700",
+  namdo: "bg-berry-100 text-berry-700",
+  offline: "bg-butter-100 text-butter-700",
+  etc: "bg-cream text-ink-soft",
+  wholesale: "bg-cream text-ink-soft",
 };
 
 export function emptySupplier(partial: Partial<SupplierInput> = {}): SupplierInput {
@@ -109,7 +107,7 @@ function SupplierForm({
       <Segmented<SupplierKind>
         value={f.kind}
         onChange={(v) => set("kind", v)}
-        options={(Object.keys(KIND_LABEL) as SupplierKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+        options={kindChoices(supplier?.kind).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
       />
       <Field label="이름 *">
         {(id) => (

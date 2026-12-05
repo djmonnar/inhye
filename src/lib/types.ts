@@ -7,7 +7,8 @@ export interface AppUser {
   role: Role;
 }
 
-export type SupplierKind = "online" | "wholesale" | "offline" | "etc";
+/** 구매처 구분 — 온라인·네이버밴드·남도마켓·오프라인·기타 (v17). wholesale(도매)는 예전 값 */
+export type SupplierKind = "online" | "band" | "namdo" | "offline" | "etc" | "wholesale";
 
 export interface Supplier {
   id: string;

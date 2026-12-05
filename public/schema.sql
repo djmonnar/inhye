@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 16,
+    'version', 17,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -65,7 +65,7 @@ $$;
 create table if not exists public.suppliers (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  kind text not null default 'online' check (kind in ('online', 'wholesale', 'offline', 'etc')),
+  kind text not null default 'online' check (kind in ('online', 'band', 'namdo', 'offline', 'etc', 'wholesale')),
   website text,
   contact text,
   phone text,
@@ -920,6 +920,14 @@ alter table public.products drop constraint if exists products_pack_cost_check;
 alter table public.products add constraint products_pack_cost_check check (pack_cost is null or pack_cost >= 0);
 alter table public.products drop constraint if exists products_pack_qty_check;
 alter table public.products add constraint products_pack_qty_check check (pack_qty is null or pack_qty between 1 and 100000);
+
+-- ---------------------------------------------------------------------
+-- 구매처 구분 (v17, 2026-12-05): 온라인 · 네이버밴드(band) · 남도마켓(namdo) · 오프라인 · 기타
+-- ‘도매’(wholesale)는 예전 값이라 그대로 둬요 (앱에선 새로 고르지 않고, 구매처를 열어 다섯 중 하나로 바꿔요)
+-- ---------------------------------------------------------------------
+alter table public.suppliers drop constraint if exists suppliers_kind_check;
+alter table public.suppliers add constraint suppliers_kind_check
+  check (kind in ('online', 'band', 'namdo', 'offline', 'etc', 'wholesale'));
 
 -- 새로 만든 표·함수를 API가 바로 알아보게 해요 (schema cache 새로고침)
 notify pgrst, 'reload schema';

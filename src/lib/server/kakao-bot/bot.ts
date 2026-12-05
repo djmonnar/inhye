@@ -22,6 +22,7 @@ import { parseTrackingAction } from "../../orderParse";
 import { paidAnswer, parsePaidAction, parsePaidAsk, type PaidAsk } from "../../paid";
 import { buildShipNotice, isShipNoticeAsk, shipNoticeNote } from "../../shipNotice";
 import { cheaperThanMain, isStale, sortSources, suggestQty } from "../../sources";
+import { KIND_LABEL, parseKind } from "../../supplierKind";
 import type { Order, OrderChangeOp, OrderChatResult, OrderChatTurn, Product, ProductSource, Supplier, SupplierInput, SupplierKind } from "../../types";
 import {
   call,
@@ -63,7 +64,6 @@ export interface BotContext {
 
 export type BotReply = SkillResponse;
 
-const KIND_LABEL: Record<SupplierKind, string> = { online: "온라인", wholesale: "도매", offline: "오프라인", etc: "기타" };
 const ROLE_LABEL = { admin: "관리자", staff: "직원", pending: "승인 대기" } as const;
 const SESSION_MS = 15 * 60 * 1000;
 const PAGE = 5;
@@ -108,14 +108,6 @@ export function parsePrice(s: string): number | null {
   if (v == null || !Number.isFinite(v)) return null;
   v = Math.round(v);
   return v > 0 && v <= 10_000_000 ? v : null;
-}
-
-function parseKind(s: string): SupplierKind | null {
-  if (/온라인|인터넷|online/i.test(s)) return "online";
-  if (/도매|wholesale/i.test(s)) return "wholesale";
-  if (/오프라인|매장|시장|offline/i.test(s)) return "offline";
-  if (/기타|etc/i.test(s)) return "etc";
-  return null;
 }
 
 export { j };
@@ -598,7 +590,7 @@ class Bot {
 
   private askNew(step: string, data: BotSession["data"]): Promise<SkillResponse> {
     return this.setSession({ flow: "sup_new", step, data }).then(() => {
-      if (step === "kind") return reply([text(Bot.ASK.kind)], quick("온라인", "도매", "오프라인", "기타", "취소"));
+      if (step === "kind") return reply([text(Bot.ASK.kind)], quick("온라인", "네이버밴드", "남도마켓", "오프라인", "기타", "취소"));
       if (step === "confirm") return reply([this.supplierSummary(data)], quick("저장", "취소"));
       return reply([text(`${Bot.ASK[step]}\n(없으면 ‘건너뛰기’)`)], quick("건너뛰기", "여기까지 저장", "취소"));
     });
@@ -656,7 +648,7 @@ class Bot {
     }
     if (s.step === "kind") {
       const kind = parseKind(said);
-      if (!kind) return reply([text("온라인 · 도매 · 오프라인 · 기타 중에서 골라 주세요.")], quick("온라인", "도매", "오프라인", "기타", "취소"));
+      if (!kind) return reply([text("온라인 · 네이버밴드 · 남도마켓 · 오프라인 · 기타 중에서 골라 주세요.")], quick("온라인", "네이버밴드", "남도마켓", "오프라인", "기타", "취소"));
       data.kind = kind;
       return this.askNew(next("kind"), data);
     }
@@ -710,7 +702,7 @@ class Bot {
         return res;
       }
       await this.setSession({ flow: "sup_edit", step: "value", data: { ...s.data, field } });
-      if (field === "kind") return reply([text("어떤 곳으로 바꿀까요?")], quick("온라인", "도매", "오프라인", "기타", "취소"));
+      if (field === "kind") return reply([text("어떤 곳으로 바꿀까요?")], quick("온라인", "네이버밴드", "남도마켓", "오프라인", "기타", "취소"));
       const cur = sup[field];
       return reply(
         [text(`바꿀 ${said} 내용을 보내 주세요.${cur ? `\n지금: ${String(cur)}` : ""}${field !== "name" ? "\n(비우려면 ‘지우기’)" : ""}`)],
@@ -722,7 +714,7 @@ class Bot {
     let value: string | null = said.slice(0, 300);
     if (field === "kind") {
       const kind = parseKind(said);
-      if (!kind) return reply([text("온라인 · 도매 · 오프라인 · 기타 중에서 골라 주세요.")], quick("온라인", "도매", "오프라인", "기타", "취소"));
+      if (!kind) return reply([text("온라인 · 네이버밴드 · 남도마켓 · 오프라인 · 기타 중에서 골라 주세요.")], quick("온라인", "네이버밴드", "남도마켓", "오프라인", "기타", "취소"));
       value = kind;
     } else if (isClear(said)) {
       if (field === "name") return reply([text("이름은 비울 수 없어요. 새 이름을 보내 주세요.")], CANCEL);

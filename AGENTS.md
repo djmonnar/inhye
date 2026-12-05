@@ -38,7 +38,7 @@ src/lib/server/       서버 전용: admin.ts(서비스 키, 권한), schema.ts(
                       kakao-bot/: bot.ts(챗봇 말 해석·대화 흐름·주문 — DB 없이 시험 가능), ai.ts(AI 해석기·주문 비서 연결), howto.ts(“발주 어떻게 해?” 사용법 답), kakao.ts(오픈빌더 응답·길이 제한·콜백), types.ts(BotDb·BotAi), supabase-db.ts
 src/lib/              excel.ts(빅솔론 양식), tspl.ts / labelCanvas.ts / usbPrinter.ts(라벨 직접 인쇄),
                       format.ts, queries.ts, report.ts, sources.ts(거래처별 가격 정렬·최저가 — 앱·챗봇 공용), josa.ts(을/를·이/가 조사),
-                      orderParse.ts(주문 한 줄을 AI 없이 바로 읽기 — 주문 비서 앞단), settle.ts(정산 묶기 — A·B 분류명 + 💐 꽃다발 주문 settleOrders, 챗봇 기간·사람·날짜 읽기), priceList.ts(주문 가격표 — 챗봇·주문 비서·주문 화면, 가격 바뀌면 여기만), shipNotice.ts(손님께 보낼 송장 안내문 — 챗봇·주문 비서, 문구 바뀌면 여기만), carriers.ts(택배사 이름·송장번호 읽기·배송 조회 링크), paid.ts(입금 확인 — 챗봇·주문 비서의 입금 처리·묻기 말 읽기와 답)
+                      orderParse.ts(주문 한 줄을 AI 없이 바로 읽기 — 주문 비서 앞단), settle.ts(정산 묶기 — A·B 분류명 + 💐 꽃다발 주문 settleOrders, 챗봇 기간·사람·날짜 읽기), priceList.ts(주문 가격표 — 챗봇·주문 비서·주문 화면, 가격 바뀌면 여기만), shipNotice.ts(손님께 보낼 송장 안내문 — 챗봇·주문 비서, 문구 바뀌면 여기만), carriers.ts(택배사 이름·송장번호 읽기·배송 조회 링크), paid.ts(입금 확인 — 챗봇·주문 비서의 입금 처리·묻기 말 읽기와 답), supplierKind.ts(구매처 구분 5가지 — 이름·순서·말 읽기, 앱·챗봇·엑셀 공용), costSheet.ts(원가표 계산)
 public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해도 안전해야 함)
 ```
 
@@ -103,6 +103,7 @@ public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해
 18. **라벨 글꼴·글자 크기 (스키마 v14, 2026-12-02)**: `app_settings.label_design` jsonb = 가게 공통 디자인(관리자만 저장) — 모양(바코드 라벨 / 이름+가격만)마다 이름·가격 글꼴과 크기(pt, null=자동), 바코드 번호 크기. 글꼴 목록·불러오기는 `src/lib/labelDesign.ts`(무료 OFL 12종, 프리텐다드·주아는 앱에 있고 나머지는 구글 폰트를 고를 때만), 그리기는 `renderLabelCanvas(..., design)`. 편집기 `src/components/LabelDesigner.tsx`(인쇄 탭, 프린터 점 미리보기). 노트북 스테이션은 뽑을 때마다 디자인을 새로 읽어요. `/setup`에서 v14 적용. **그림 넣기**(같은 날): 이름+가격만 라벨에만, `label_design.price.image`(data URL 400px 이하·60만 자 이하, 자리 왼쪽/오른쪽/그림만, 선만/점 무늬, 진하기, 칸 너비) — 그릴 때 `toPrinterDots`로 흑백 점. 스키마 변경 없음.
 19. **매출 알림 (스키마 v15, 2026-12-04)**: 새 결제 → 웹 푸시(아이폰은 iOS 16.4+ 홈 화면 앱) + 카톡 선택. Supabase **pg_cron**이 10분마다 `/api/cron/sales`(열쇠는 `sales_alert_state.token`) → `pollSales`가 빅솔론 영수증에서 처음 보는 결제를 알려요. VAPID·열쇠는 서버가 만들어 서버 전용 표에. 화면 `/alerts`, 서비스 워커 `public/sw.js`(캐시 없음). `/setup`에서 v15 적용. 자세히 [sales-alerts.md](docs/wiki/sales-alerts.md).
 20. **원가표 (스키마 v16, 2026-12-05)**: `products.pack_cost`(세트로 산 값)·`pack_qty`(개수) — 세트 원가가 있으면 저장할 때 `cost_price` = 세트 ÷ 개수(반올림). 화면 `/costs`(상품 머리말·더보기): 거래처·세트 원가·개수·1개당 원가·1개당 판매가·마진·마진율 — PC(마우스 화면 `pointer-fine`, 폭이 아니라 — 윈도우 배율 때문)는 넓은 표(엔터 = 아래 칸), 폰·태블릿은 카드(‘다음’ = 다음 칸), 자동·표·카드 고르기는 기기에 기억, 치는 동안 바로 계산. 칸은 누르면 비고(지금 값은 회색) 엔터로 저장(폰에서 숫자가 뒤에 붙지 않게), 0 = 지우기. 저장은 상품마다 한 줄로(빨리 연달아 고쳐도 앞 값을 덮지 않게). 계산 `src/lib/costSheet.ts`, 엑셀 `exportCostSheet`(수식). 판매가·원가 변경은 kiosk_changed_at → 빅솔론 엑셀 ‘바뀐 상품’. `/setup`에서 v16 적용.
+21. **구매처 구분 · 원가표 분류/가격 기록/바로 추가 (스키마 v17, 2026-12-05)**: `suppliers.kind` = `online`·`band`(네이버밴드)·`namdo`(남도마켓)·`offline`·`etc` + 예전 `wholesale`(도매, 새로는 안 고름). 이름·순서·말 읽기는 `src/lib/supplierKind.ts` 하나(앱·챗봇·엑셀 공용). 원가표: 분류별 묶기, 구매처 구분 거르기·‘새 구매처’, 원가가 바뀌면 2.5초 뒤 `recordPrice`로 가격 기록(▲▼ 표시·기록 창), 머리말 ‘＋ 상품 추가’(반영 필요 → 빅솔론 대량등록). `/setup`에서 v17 적용.
 11. **(준비 중) 로젠택배 · 네이버 스마트스토어 (2026-11-16)**: 사용자가 로젠 계약 코드 발급을 기다리는 중. 송장은 스마트스토어 굿스플로(윈도우 노트북)로 시작. 앱 연동(커머스API 주문 가져오기·발송처리)은 사용자가 원할 때 — 호출 IP 등록 요건부터 확인. 정산 귀속(A·B·따로)과 재고 겹침은 사용자 결정 필요.
 
 결정·발견 기록은 [`docs/wiki/decisions.md`](docs/wiki/decisions.md)에 날짜순으로 있어요.

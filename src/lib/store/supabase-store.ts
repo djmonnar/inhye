@@ -48,7 +48,7 @@ function fail(error: PostgrestError | { message: string; code?: string } | null)
     throw new StoreError("권한이 없어요. 관리자에게 문의해 주세요.");
   if (code === "PGRST205" || code === "42P01")
     throw new StoreError("DB 테이블이 아직 없어요. 설정 화면에서 SQL을 실행해 주세요.");
-  if (code === "PGRST204" || code === "42703")
+  if ((code === "23514" && msg.includes("suppliers_kind_check")) || code === "PGRST204" || code === "42703")
     throw new StoreError("DB 업데이트가 필요해요. 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 눌러 주세요.");
   throw new StoreError(msg || "알 수 없는 오류가 발생했어요.");
 }

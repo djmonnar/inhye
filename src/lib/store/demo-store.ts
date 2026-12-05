@@ -74,10 +74,12 @@ function seed(): { suppliers: Supplier[]; products: Product[] } {
     favorite: false, created_at: iso(30), updated_at: iso(30), ...extra,
   });
   const suppliers = [
-    sup("s-dome", "도매꾹", "wholesale", "https://domeggook.com", { favorite: true, order_note: "3만원 이상 무료배송" }),
+    sup("s-dome", "도매꾹", "online", "https://domeggook.com", { favorite: true, order_note: "3만원 이상 무료배송" }),
     sup("s-1688", "1688", "online", "https://www.1688.com", { memo: "배대지 이용, 2~3주 소요" }),
     sup("s-ndm", "남대문 꽃님상가 2층", "offline", null, { phone: "02-000-0000", contact: "김사장님", favorite: true }),
     sup("s-ali", "알리익스프레스", "online", "https://www.aliexpress.com"),
+    sup("s-band", "소품 공구 밴드", "band", null),
+    sup("s-namdo", "남도마켓", "namdo", null),
   ];
   const p = (id: string, name: string, category: string, emoji: string, bg: string, cost: number, price: number, stock: number, safety: number, supplier: string | null, daysAgo: number, extra: Partial<Product> = {}): Product => ({
     ...blankProduct(), id, name, category, cost_price: cost, sale_price: price, stock_qty: stock,
