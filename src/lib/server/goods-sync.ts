@@ -8,13 +8,15 @@
  * - 원가는 안 가져와요 — 원가는 앱(원가표)이 원본이고, 빅솔론 ‘상품단가’엔 판매가가 들어 있을 수도 있어요.
  * - 재고는 안 건드려요 (빅솔론은 이 매장 재고를 안 세요). 앱에만 있는 상품도 그대로 둬요(지우지 않아요).
  * 실행 기록은 pos_sync_runs(source = 'bixolon-goods')에 남겨요: fetched=파일 줄, inserted=새 상품, applied=수정, unmatched=건너뜀.
+ * 맞춘 뒤 같은 로그인으로 상품 사진도 받아요(goods-photos.ts, 하루 100장까지 — 기록은 source = 'bixolon-images').
  */
 
 import { parseProductBuffer, planImport } from "../excel";
 import { AUTO_TAG, needsKioskSync } from "../format";
 import type { BulkProductRow, GoodsSyncResult, Product } from "../types";
 import { adminClient } from "./admin";
-import { downloadGoodsExcel, goodsLoginReady } from "./bixolon-admin";
+import { goodsExcel, goodsLoginReady, withAdminSession } from "./bixolon-admin";
+import { syncPhotos } from "./goods-photos";
 import { kstDay } from "./pos";
 
 export const GOODS_SOURCE = "bixolon-goods";
@@ -136,32 +138,50 @@ function summary(r: GoodsSyncResult): string | null {
     .slice(0, 900);
 }
 
-/** 빅솔론에서 받아 맞추고 기록까지 — 매일 자동·‘지금 맞추기’ 공용 */
-export async function syncGoodsNow(): Promise<GoodsSyncResult> {
+/**
+ * 빅솔론에서 받아 맞추고 기록까지 — 매일 자동·‘지금 맞추기’ 공용. 로그인 한 번에 엑셀 → (사진).
+ * photoBudgetMs: 사진 받기에 쓸 시간 (0이면 사진은 안 받아요). 함수 시간 제한 안에서 끝나게 불러 주는 쪽이 정해요.
+ */
+export async function syncGoodsNow(opts: { photoBudgetMs: number }): Promise<GoodsSyncResult> {
   const db = adminClient();
   const { data: run } = await db.from("pos_sync_runs").insert({ source: GOODS_SOURCE }).select("id").single();
+  let recorded = false;
   try {
-    const result = await applyGoodsFile(await downloadGoodsExcel());
-    if (run) {
-      await db
-        .from("pos_sync_runs")
-        .update({
-          ok: true,
-          finished_at: new Date().toISOString(),
-          fetched: result.rows,
-          inserted: result.created,
-          applied: result.updated,
-          unmatched: result.skipped.length + result.failed.length,
-          error: summary(result),
-        })
-        .eq("id", run.id);
-    }
-    return result;
+    return await withAdminSession(async (s) => {
+      const result = await applyGoodsFile(await goodsExcel(s));
+      await recordGoods(db, run?.id, result);
+      recorded = true;
+      if (opts.photoBudgetMs > 0) {
+        result.photos = await syncPhotos(s, opts.photoBudgetMs).catch((e: unknown) => ({
+          saved: 0,
+          failed: 0,
+          left: 0,
+          note: e instanceof Error ? e.message : "사진을 받지 못했어요.",
+        }));
+      }
+      return result;
+    });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "빅솔론 상품을 맞추지 못했어요.";
-    if (run) await db.from("pos_sync_runs").update({ ok: false, finished_at: new Date().toISOString(), error: msg.slice(0, 900) }).eq("id", run.id);
+    if (run && !recorded) await db.from("pos_sync_runs").update({ ok: false, finished_at: new Date().toISOString(), error: msg.slice(0, 900) }).eq("id", run.id);
     throw e;
   }
+}
+
+async function recordGoods(db: ReturnType<typeof adminClient>, runId: string | undefined, result: GoodsSyncResult) {
+  if (!runId) return;
+  await db
+    .from("pos_sync_runs")
+    .update({
+      ok: true,
+      finished_at: new Date().toISOString(),
+      fetched: result.rows,
+      inserted: result.created,
+      applied: result.updated,
+      unmatched: result.skipped.length + result.failed.length,
+      error: summary(result),
+    })
+    .eq("id", runId);
 }
 
 /** 매일 아침 이 시각(한국) 이후 첫 호출에 한 번 */
@@ -175,7 +195,7 @@ export type DailyGoodsResult = { skipped: string } | { synced: GoodsSyncResult }
  * 매일 한 번 자동 맞추기 — Vercel 예약(/api/cron/goods)과 매출 알림 10분 확인(/api/cron/sales)이 둘 다 불러도
  * 하루 한 번만 돌아요. 실패하면 1시간 뒤 한 번 더, 그래도 안 되면 다음 날.
  */
-export async function dailyGoodsSync(now = new Date()): Promise<DailyGoodsResult> {
+export async function dailyGoodsSync(opts: { photoBudgetMs: number }, now = new Date()): Promise<DailyGoodsResult> {
   if (!goodsLoginReady()) return { skipped: "no-login" };
   const kst = new Date(now.getTime() + 9 * 3600_000);
   if (kst.getUTCHours() < DAILY_FROM_HOUR) return { skipped: "too-early" };
@@ -194,7 +214,7 @@ export async function dailyGoodsSync(now = new Date()): Promise<DailyGoodsResult
   if (list[0] && now.getTime() - new Date(list[0].started_at).getTime() < 60 * 60_000) return { skipped: "retry-later" };
 
   try {
-    const synced = await syncGoodsNow();
+    const synced = await syncGoodsNow(opts);
     await notify(synced).catch(() => undefined);
     return { synced };
   } catch (e) {
@@ -218,6 +238,8 @@ async function notify(r: GoodsSyncResult) {
     r.created ? `새 상품 ${r.created}개 등록 — 구매처·원가를 채워 주세요` : "",
     odd ? `못 맞춘 상품 ${odd}개 — 엑셀 화면에서 확인해 주세요` : "",
   ].filter(Boolean);
+  // 사진만으로는 알리지 않아요 (처음 며칠은 매일 받아서 시끄러워요)
+  if (bits.length && r.photos?.saved) bits.push(`사진 ${r.photos.saved}장`);
   if (!bits.length) return;
   await pushNote({ title: "빅솔론 상품을 맞췄어요", body: bits.join(" · "), url: "/excel", tag: "goods-sync" });
 }

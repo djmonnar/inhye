@@ -42,6 +42,11 @@ export function useLastGoodsSync() {
   return useQuery({ queryKey: ["pos", "goods-run"], queryFn: () => store().lastGoodsSync(), retry: false });
 }
 
+/** 빅솔론 상품 사진 받기 마지막 기록 */
+export function useLastPhotoSync() {
+  return useQuery({ queryKey: ["pos", "photo-run"], queryFn: () => store().lastGoodsSync("images"), retry: false });
+}
+
 export function usePosStatus() {
   return useQuery({ queryKey: ["pos", "status"], queryFn: () => store().posStatus(), retry: false });
 }

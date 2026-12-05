@@ -34,7 +34,7 @@ src/app/api/          alerts(+subscribe, test — 매출 알림), cron/sales(pg_
 src/components/       ui.tsx(공용 UI), OrderChat(주문 비서 — 주문 화면·홈 떠 있는 버튼 공용), WhenPicker(날짜·시간 버튼), DayNav, ProductForm, BarcodeScanner, StockSheet, SupplierSheet,
                       SourcePrices(상품 화면 ‘거래처별 가격’ + 가격 기록 시트), labels.tsx(라벨 공용), LabelDesigner(라벨 글꼴·글자 크기 편집 + 미리보기), BarcodeMaker(상품 없이 바코드만 만들기 + 만든 바코드 찾기 — 라벨 화면), PrintStations(인쇄 노트북 고르기·켜져 있는지), CctvPreview(홈 작은 CCTV — 2초 한 장·1분 멈춤), SendLabelSheet, AiFillSheet, PromoSheet, Mascot
 src/lib/store/        데이터 계층 인터페이스(types.ts) + supabase-store.ts + demo-store.ts
-src/lib/server/       서버 전용: admin.ts(서비스 키, 권한), schema.ts(pg로 schema.sql 적용), orders.ts(주문 비서·알림 글), kakao.ts(나에게 보내기), logen.ts(로젠 Open API — 주문등록·송장번호, 중계/직접·시험 모드), pos.ts, bixolon.ts(매출 외부 API), bixolon-admin.ts(관리자 사이트 로그인 → 상품 엑셀), goods-sync.ts(상품 엑셀 → 앱에 맞추기, 하루 한 번), openai.ts, ai-*.ts, fetch-page.ts
+src/lib/server/       서버 전용: admin.ts(서비스 키, 권한), schema.ts(pg로 schema.sql 적용), orders.ts(주문 비서·알림 글), kakao.ts(나에게 보내기), logen.ts(로젠 Open API — 주문등록·송장번호, 중계/직접·시험 모드), pos.ts, bixolon.ts(매출 외부 API), bixolon-admin.ts(관리자 사이트 로그인 → 상품 엑셀·목록·사진), goods-sync.ts(상품 엑셀 → 앱에 맞추기, 하루 한 번), goods-photos.ts(빅솔론 상품 사진 하루 100장 — 같은 로그인), openai.ts, ai-*.ts, fetch-page.ts
                       kakao-bot/: bot.ts(챗봇 말 해석·대화 흐름·주문 — DB 없이 시험 가능), ai.ts(AI 해석기·주문 비서 연결), howto.ts(“발주 어떻게 해?” 사용법 답), kakao.ts(오픈빌더 응답·길이 제한·콜백), types.ts(BotDb·BotAi), supabase-db.ts
 src/lib/              excel.ts(빅솔론 양식), tspl.ts / labelCanvas.ts / usbPrinter.ts(라벨 직접 인쇄),
                       format.ts, queries.ts, report.ts, sources.ts(거래처별 가격 정렬·최저가 — 앱·챗봇 공용), josa.ts(을/를·이/가 조사),
@@ -75,7 +75,7 @@ public/cctv-agent/    매장 노트북 CCTV 중계 프로그램 (Windows PowerSh
 | --- | --- | --- |
 | 빅솔론 대량작업 엑셀 (상품 등록) | ✅ 양식 그대로 내보내기/가져오기 | [bixolon.md](docs/wiki/bixolon.md) |
 | 빅솔론 매출 API | ✅ 공식 외부 매출 API(`/api/external/v2/...`, `Authorization: {매장키}`) — 키만 Vercel에 넣으면 동작 | [bixolon.md](docs/wiki/bixolon.md) |
-| 빅솔론 상품 목록 | 🟡 관리자 사이트 로그인으로 상품정보 엑셀 → **매일 아침 자동 맞추기**(2026-12-05) — Vercel에 `BIXOLON_LOGIN_ID`·`BIXOLON_LOGIN_PASSWORD` 넣은 뒤 첫 확인 필요 | [bixolon.md](docs/wiki/bixolon.md) |
+| 빅솔론 상품 목록 | 🟡 관리자 사이트 로그인으로 상품정보 엑셀 → **매일 아침 자동 맞추기**(2026-12-05) + **상품 사진 하루 100장**(같은 로그인, 스키마 v20) — Vercel에 `BIXOLON_LOGIN_ID`·`BIXOLON_LOGIN_PASSWORD` 넣은 뒤 첫 확인 필요 | [bixolon.md](docs/wiki/bixolon.md) |
 | 히엘페이 (결제) | ❌ 공개 API 없음, 승인내역엔 상품 정보 없음 | [hielpay.md](docs/wiki/hielpay.md) |
 | Xprinter 라벨 | ✅ PC 드라이버 인쇄 · 안드로이드 USB 직접(TSPL) · 노트북 인쇄 스테이션 | [printing.md](docs/wiki/printing.md) |
 | OpenAI | ✅ 사진→상품정보, 링크→상품정보, 홍보글, 가게 리포트, 주문 비서 (`OPENAI_API_KEY`) | [features.md](docs/wiki/features.md) |
@@ -88,7 +88,7 @@ public/cctv-agent/    매장 노트북 CCTV 중계 프로그램 (Windows PowerSh
 ## 7. 다음에 할 일 (열린 문제)
 
 1. ✅ 2026-11-10 새 Supabase 프로젝트에 스키마 v3 적용·관리자 생성·엑셀 백업 복원(사용자). 남은 것: `/sales` 첫 가져오기(재고 센 날 선택), 카카오톡 연결 확인.
-2. 빅솔론 매출은 **문서로 받은 외부 API만** 써요(관리자 화면용 `/api/v2/...`는 쓰지 않기). **예외 하나**: 상품 목록은 API가 없어서 사장님 결정(2026-12-05)으로 관리자 사이트 로그인 → 상품정보 엑셀만, **하루 한 번 자동 + ‘지금 맞추기’**(`bixolon-admin.ts`, `goods-sync.ts`) — 더 잦게·다른 관리자 API로 넓히지 않기. 과도한 호출은 WAF 차단 → 자동 가져오기를 만들면 10분 이상 간격으로.
+2. 빅솔론 매출은 **문서로 받은 외부 API만** 써요(관리자 화면용 `/api/v2/...`는 쓰지 않기). **예외 하나**: 상품 목록은 API가 없어서 사장님 결정(2026-12-05)으로 관리자 사이트 로그인 → 상품정보 엑셀 + 상품 목록(1번) + 상품 사진(하루 100장까지, 사장님 결정 같은 날), **하루 한 번 자동 + ‘지금 맞추기’**(`bixolon-admin.ts`, `goods-sync.ts`, `goods-photos.ts`) — 더 잦게·다른 관리자 API로 넓히지 않기. 과도한 호출은 WAF 차단 → 자동 가져오기를 만들면 10분 이상 간격으로.
 3. (선택) 건별 매출 `GET /api/external/v2/sales`로 영수증 단위·즉시 반영·취소/반품 상태 받기 — 실제 응답의 `salesGoods` 필드 이름을 확인한 뒤에.
 4. `src/lib/report.ts`는 아직 판매를 출고 기록으로 계산해요 → `pos_sales`가 들어오면 그걸 쓰도록.
 5. ✅ 카카오톡 연결·테스트 발송 확인. 스키마 v5(알림 시간 설정 + 주문 픽업 시간) 적용은 `/setup` ‘앱에서 바로 실행’으로.
@@ -108,6 +108,7 @@ public/cctv-agent/    매장 노트북 CCTV 중계 프로그램 (Windows PowerSh
 20. **원가표 (스키마 v16, 2026-12-05)**: `products.pack_cost`(세트로 산 값)·`pack_qty`(개수) — 세트 원가가 있으면 저장할 때 `cost_price` = 세트 ÷ 개수(반올림). 화면 `/costs`(상품 머리말·더보기): 거래처·세트 원가·개수·1개당 원가·1개당 판매가·마진·마진율 — PC(마우스 화면 `pointer-fine`, 폭이 아니라 — 윈도우 배율 때문)는 넓은 표(엔터 = 아래 칸), 폰·태블릿은 카드(‘다음’ = 다음 칸), 자동·표·카드 고르기는 기기에 기억, 치는 동안 바로 계산. 칸은 누르면 비고(지금 값은 회색) 엔터로 저장(폰에서 숫자가 뒤에 붙지 않게), 0 = 지우기. 저장은 상품마다 한 줄로(빨리 연달아 고쳐도 앞 값을 덮지 않게). 계산 `src/lib/costSheet.ts`, 엑셀 `exportCostSheet`(수식). 판매가·원가 변경은 kiosk_changed_at → 빅솔론 엑셀 ‘바뀐 상품’. `/setup`에서 v16 적용.
 21. **구매처 구분 · 원가표 분류/가격 기록/바로 추가 (스키마 v17, 2026-12-05)**: `suppliers.kind` = `online`·`band`(네이버밴드)·`namdo`(남도마켓)·`offline`·`etc` + 예전 `wholesale`(도매, 새로는 안 고름). 이름·순서·말 읽기는 `src/lib/supplierKind.ts` 하나(앱·챗봇·엑셀 공용). 원가표: 분류별 묶기, 구매처 구분 거르기·‘새 구매처’, 원가가 바뀌면 2.5초 뒤 `recordPrice`로 가격 기록(▲▼ 표시·기록 창), 머리말 ‘＋ 상품 추가’(반영 필요 → 빅솔론 대량등록). `/setup`에서 v17 적용.
 22. **매장 CCTV (스키마 v18, 2026-12-05)**: `cctv_state`(열쇠 해시·신호·보는 중·이번 달 사용량)·`cctv_frames`(카메라별 최신 사진 한 장) — 표는 직접 권한 없음, 관리자 RPC(`cctv_status`·`cctv_watch`·`cctv_new_token`·`cctv_stop`·`cctv_forget`)와 노트북 RPC(`cctv_agent_poll`·`cctv_agent_frame`, 열쇠 확인)로만. 녹화 없음·소리 없음·관리자만. Supabase egress 보호: 한 달 `cctv_cap()` 1.5GB + 화면 3분 자동 멈춤. 노트북 프로그램은 `public/cctv-agent/`(Windows에서 직접 돌려 본 적 없음 — 첫 설치 때 확인). `/setup`에서 v19 적용(v19 = 같은 날 고침: **Supabase는 함수 안에서도 WHERE 없는 DELETE·UPDATE를 막아요**(safeupdate) — 표를 비울 땐 `where 키 is not null`처럼 조건을 붙이기). 자세히 [cctv.md](docs/wiki/cctv.md).
+23. **빅솔론 상품 사진 (스키마 v20, 2026-12-05)**: `products.kiosk_image_id`(받은·받아 본 빅솔론 사진 번호) — `/setup`에서 v20 적용. 매일 아침 상품 맞추기와 **같은 로그인**으로 `GET /v2/master/goods`(1번) → 사진 없는 상품만 `GET /v2/master/goods/{id}/image` 한 장씩(0.6초 쉼, 하루 100장 `BIXOLON_PHOTOS_PER_DAY`, 403·429면 그날 멈춤). 1200px JPEG(흰 바탕, `sharp`)로 `product-images/bixolon/{상품}-{사진 번호}.jpg`. 사장님이 앱에서 넣은 사진(경로가 `bixolon/`이 아님)은 절대 안 덮고, 앱에서 지운 사진은 같은 번호면 다시 안 넣어요. 기록 `pos_sync_runs` `source='bixolon-images'`(fetched=받을 사진, inserted=받음, unmatched=못 받음, applied=남음). 그래서 `/api/cron/goods`·`/api/cron/sales` `maxDuration` 300(사진은 200초 안에서만), ‘지금 맞추기’는 사진 25초만. 자세히 [bixolon.md](docs/wiki/bixolon.md).
 11. **(준비 중) 로젠택배 · 네이버 스마트스토어 (2026-11-16)**: 사용자가 로젠 계약 코드 발급을 기다리는 중. 송장은 스마트스토어 굿스플로(윈도우 노트북)로 시작. 앱 연동(커머스API 주문 가져오기·발송처리)은 사용자가 원할 때 — 호출 IP 등록 요건부터 확인. 정산 귀속(A·B·따로)과 재고 겹침은 사용자 결정 필요.
 
 결정·발견 기록은 [`docs/wiki/decisions.md`](docs/wiki/decisions.md)에 날짜순으로 있어요.

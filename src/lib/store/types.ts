@@ -132,7 +132,8 @@ export interface DataStore {
   /** 빅솔론 상품 목록 맞추기를 지금 한 번 (관리자만 — 평소엔 매일 아침 자동) */
   syncBixolonGoods(): Promise<GoodsSyncResult>;
   /** 마지막 빅솔론 상품 맞추기 기록 (자동·지금 맞추기 둘 다) */
-  lastGoodsSync(): Promise<PosSyncRun | null>;
+  /** 빅솔론 상품 맞추기(goods) 또는 상품 사진 받기(images)의 마지막 기록 */
+  lastGoodsSync(kind?: "goods" | "images"): Promise<PosSyncRun | null>;
   /** 마지막 가져오기 이후 매출을 받아와요 (서버가 기간을 정해요). from(YYYY-MM-DD)을 주면 그날부터. */
   posSync(from?: string): Promise<PosSyncResult>;
   /** 빅솔론 하루치 판매를 바로 보기만 해요 (저장·재고 차감 없음). day = 한국 날짜 YYYY-MM-DD */

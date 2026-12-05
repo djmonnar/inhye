@@ -16,6 +16,8 @@ export const APP_NAME = "포포하우스";
 export const SHOP_NAME = process.env.NEXT_PUBLIC_SHOP_NAME || "포포하우스";
 
 export const IMAGE_BUCKET = "product-images";
+/** 빅솔론 상품 사진을 하루에 받는 수 (사장님 결정 2026-12-05 — 서버 goods-photos.ts·엑셀 화면 공용) */
+export const BIXOLON_PHOTOS_PER_DAY = 100;
 
 /** Supabase project ref, used to deep-link into the dashboard. */
 export const SUPABASE_REF = (() => {

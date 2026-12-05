@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileSpreadsheet, FileUp, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { Download, FileSpreadsheet, FileUp, ImageDown, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
@@ -16,8 +16,9 @@ import {
   type ParsedSheet,
   type UnitPriceMode,
 } from "@/lib/excel";
+import { BIXOLON_PHOTOS_PER_DAY } from "@/lib/config";
 import { isWebBarcode, needsKioskSync, relTime } from "@/lib/format";
-import { useLastGoodsSync, usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
+import { useLastGoodsSync, useLastPhotoSync, usePosStatus, useProducts, useRefresh, useSuppliers } from "@/lib/queries";
 import { store } from "@/lib/store";
 import { emptySupplier } from "@/components/SupplierSheet";
 
@@ -31,6 +32,7 @@ export default function ExcelPage() {
   const { user } = useAuth();
   const { data: pos } = usePosStatus();
   const { data: goodsRun, refetch: refetchGoodsRun } = useLastGoodsSync();
+  const { data: photoRun, refetch: refetchPhotoRun } = useLastPhotoSync();
   const isAdmin = user?.role === "admin";
 
   const [scope, setScope] = useState<Scope>("dirty");
@@ -115,16 +117,17 @@ export default function ExcelPage() {
     setGoodsBusy(true);
     try {
       const r = await store().syncBixolonGoods();
-      await Promise.all([refresh("products"), refetchGoodsRun()]);
+      await Promise.all([refresh("products"), refetchGoodsRun(), refetchPhotoRun()]);
       const odd = r.skipped.length + r.failed.length;
+      const photos = r.photos?.saved ? ` · 사진 ${r.photos.saved}장` : "";
       toast(
         r.demo
           ? "체험 모드라 빅솔론에 접속하지 않았어요"
-          : `빅솔론 상품 ${r.rows}개 확인 · 새 상품 ${r.created} · 수정 ${r.updated}${odd ? ` · 건너뜀 ${odd}` : ""}`,
+          : `빅솔론 상품 ${r.rows}개 확인 · 새 상품 ${r.created} · 수정 ${r.updated}${odd ? ` · 건너뜀 ${odd}` : ""}${photos}`,
         "wow",
       );
     } catch (e) {
-      await refetchGoodsRun();
+      await Promise.all([refetchGoodsRun(), refetchPhotoRun()]);
       toast(e instanceof Error ? e.message : "빅솔론 상품을 맞추지 못했어요", "sad");
     } finally {
       setGoodsBusy(false);
@@ -179,7 +182,7 @@ export default function ExcelPage() {
               <p className="font-cute text-lg">빅솔론 상품 자동 맞추기</p>
               <p className="text-sm text-ink-soft">
                 {pos?.goodsLogin
-                  ? "매일 아침 6시쯤 빅솔론 상품 목록을 받아 앱에 맞춰요. 새 상품은 등록하고, 이름·분류·판매가·사용·바코드가 바뀌면 앱도 바꿔요."
+                  ? "매일 아침 6시쯤 빅솔론 상품 목록을 받아 앱에 맞춰요. 새 상품은 등록하고, 이름·분류·판매가·사용·바코드가 바뀌면 앱도 바꿔요. 상품 사진도 받아요."
                   : "꺼져 있어요. 빅솔론 관리자 사이트 아이디·비밀번호를 Vercel에 넣으면 매일 아침 자동으로 맞춰요."}
               </p>
             </div>
@@ -200,6 +203,25 @@ export default function ExcelPage() {
               {goodsRun.error && <p className="mt-1 text-xs">{goodsRun.ok === false ? goodsRun.error : `건너뜀: ${goodsRun.error}`}</p>}
             </div>
           )}
+          {photoRun && (
+            <div
+              className={`flex gap-2.5 rounded-2xl p-3 text-sm ${photoRun.ok === false ? "bg-danger/10 text-danger" : "bg-cream text-ink-soft"}`}
+              role={photoRun.ok === false ? "alert" : undefined}
+            >
+              <ImageDown size={18} className="mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">
+                  사진: {relTime(photoRun.started_at)}{" "}
+                  {photoRun.ok === null
+                    ? "· 받는 중"
+                    : `· 받은 사진 ${photoRun.inserted}장${photoRun.unmatched ? ` · 못 받음 ${photoRun.unmatched}` : ""}${
+                        photoRun.applied ? ` · 남은 ${photoRun.applied}장` : photoRun.ok ? " · 다 받았어요" : ""
+                      }`}
+                </p>
+                {photoRun.error && <p className="mt-1 text-xs">{photoRun.error}</p>}
+              </div>
+            </div>
+          )}
           {isAdmin && pos?.goodsLogin && (
             <button type="button" className="btn-soft w-full" disabled={goodsBusy} onClick={syncGoodsNow}>
               <RefreshCw size={18} className={goodsBusy ? "animate-spin" : undefined} />
@@ -214,6 +236,7 @@ export default function ExcelPage() {
           )}
           <p className="text-xs text-ink-faint">
             원가·재고·구매처는 건드리지 않아요. 앱에서 고치고 아직 빅솔론에 안 올린 상품(반영 필요)은 덮지 않고 건너뛰어요.
+            사진은 앱에 사진이 없는 상품만 하루 {BIXOLON_PHOTOS_PER_DAY}장까지 받아요 — 앱에서 넣은 사진은 그대로 두고, 앱에서 지운 사진은 다시 안 넣어요.
           </p>
         </section>
 

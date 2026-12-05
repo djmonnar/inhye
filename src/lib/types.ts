@@ -58,6 +58,8 @@ export interface Product {
   description_zh: string | null;
   description_ja: string | null;
   kiosk_synced_at: string | null;
+  /** 빅솔론에서 받은(또는 받아 본) 사진 번호 — 스키마 v20, 서버 사진 받기만 써요 */
+  kiosk_image_id?: string | null;
   /** Last change to a field that goes into the kiosk Excel. */
   kiosk_changed_at: string;
   created_at: string;
@@ -131,7 +133,7 @@ export interface BarcodeIssueInput {
 
 export type ProductInput = Omit<
   Product,
-  "id" | "created_at" | "updated_at" | "kiosk_synced_at" | "kiosk_changed_at"
+  "id" | "created_at" | "updated_at" | "kiosk_synced_at" | "kiosk_changed_at" | "kiosk_image_id"
 >;
 
 /** What the AI read from a product photo. Prices and barcodes are never guessed. */
@@ -379,7 +381,19 @@ export interface GoodsSyncResult {
   skipped: { name: string; why: string }[];
   /** 넣다가 실패 */
   failed: { name: string; why: string }[];
+  /** 빅솔론 상품 사진 받기 (같은 로그인으로, 하루 100장까지) */
+  photos?: PhotoSyncResult;
   demo?: boolean;
+}
+
+/** 빅솔론 상품 사진 받기 결과 (2026-12-05) */
+export interface PhotoSyncResult {
+  saved: number;
+  failed: number;
+  /** 아직 못 받은 사진 (다음 아침에 이어서) */
+  left: number;
+  /** 안내 (DB 업데이트 필요, 오늘 몫 끝, 빅솔론이 막음, 못 받은 상품 …) */
+  note?: string;
 }
 
 export interface PosStatus {

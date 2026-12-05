@@ -205,6 +205,8 @@ function readUser(): AppUser | null {
 }
 
 let demoGoodsRun: PosSyncRun | null = null;
+/** 체험 모드는 빅솔론 사진을 안 받아요 — 화면 모양만 보이게 ‘0장’ 기록 */
+let demoPhotoRun: PosSyncRun | null = null;
 
 /** 체험 모드 CCTV — 노트북 없이 가짜 매장 그림을 1초에 한 장 그려요 */
 const demoCctv = { paired: false, used: 0, frameSec: 0, frameAt: null as string | null };
@@ -663,11 +665,12 @@ export function createDemoStore(): DataStore {
       const result: GoodsSyncResult = { demo: true, rows: n, created: 0, updated: 0, synced: 0, skipped: [], failed: [] };
       const now = new Date().toISOString();
       demoGoodsRun = { id: "demo-goods", source: "bixolon-goods", started_at: now, finished_at: now, ok: true, fetched: n, inserted: 0, applied: 0, unmatched: 0, error: null };
+      demoPhotoRun = { id: "demo-photos", source: "bixolon-images", started_at: now, finished_at: now, ok: true, fetched: 0, inserted: 0, applied: 0, unmatched: 0, error: null };
       return result;
     },
 
-    async lastGoodsSync() {
-      return demoGoodsRun;
+    async lastGoodsSync(kind = "goods") {
+      return kind === "images" ? demoPhotoRun : demoGoodsRun;
     },
 
     async posSync() {

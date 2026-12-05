@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 19,
+    'version', 20,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -1163,6 +1163,14 @@ grant execute on function public.cctv_new_token(), public.cctv_status(), public.
   public.cctv_stop(), public.cctv_forget() to authenticated;
 grant execute on function public.cctv_agent_poll(text, jsonb, text), public.cctv_agent_frame(text, integer, text)
   to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 빅솔론 상품 사진 (v20, 2026-12-05): 서버가 매일 아침 받은(또는 받아 본) 빅솔론 사진 번호(imageFileId).
+--   같은 번호는 다시 안 받아요 → 앱에서 사진을 지워도 다시 안 넣고, 빅솔론에서 사진을 바꾸면 새로 받아요.
+--   빅솔론에서 받은 사진은 Storage product-images/bixolon/… — 사장님이 앱에서 넣은 사진은 절대 안 덮어요.
+--   kiosk_changed_at 트리거(kiosk_cols)엔 안 넣어요 — 사진은 빅솔론 엑셀 칸이 아니에요.
+-- ---------------------------------------------------------------------
+alter table public.products add column if not exists kiosk_image_id text;
 
 -- 새로 만든 표·함수를 API가 바로 알아보게 해요 (schema cache 새로고침)
 notify pgrst, 'reload schema';

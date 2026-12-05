@@ -570,11 +570,11 @@ export function createSupabaseStore(): DataStore {
       return api<GoodsSyncResult>("/api/pos/goods", "POST");
     },
 
-    async lastGoodsSync() {
+    async lastGoodsSync(kind = "goods") {
       const { data, error } = await sb
         .from("pos_sync_runs")
         .select("id, source, started_at, finished_at, ok, fetched, inserted, applied, unmatched, error")
-        .eq("source", "bixolon-goods")
+        .eq("source", kind === "images" ? "bixolon-images" : "bixolon-goods")
         .order("started_at", { ascending: false })
         .limit(1)
         .maybeSingle();

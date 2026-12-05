@@ -141,13 +141,21 @@
 - 흐름(관리자 사이트 번들 `www.bixolon-pos.com/assets/index-*.js`, `goods-manager-query-*.js`에서 확인, API 주소 `https://api.bixolon-pos.com/api`):
   1. `POST /open/v2/auth/login` `{username, password, isAutoLoginEnabled:false, device:"WEB"}` → `{accessToken, agencyId, hqId, brandId, shopId, passwordChangeRequired, …}` (웹 로그인엔 문자 인증 단계 없음 — `/open/v2/auth/otp`·`sms`는 아이디 찾기 등)
   2. `POST /v2/master/goods/excel/download` `{goodsIds:null}` + `Authorization: Bearer {accessToken}` + `agency-id`·`hq-id`·`brand-id`·`shop-id` → 상품정보 엑셀(.xlsx, 대량작업 양식과 같은 16칸, 상품 코드 포함)
-  3. `POST /open/v2/auth/logout`
+  3. (사진, 2026-12-05) `GET /v2/master/goods` → 상품 목록 배열 `[{id, code, barcode, imageFileId, …}]`(상품 관리 화면을 처음 열 때와 같은 요청, 분류 없이 전체) → 받아야 할 상품만 `GET /v2/master/goods/{id}/image`(사진 한 장, 없으면 빈 응답·404)
+  4. `POST /open/v2/auth/logout`
 - **언제**: 한국 아침 6시 이후 첫 호출에 하루 한 번(`dailyGoodsSync`, `src/lib/server/goods-sync.ts`). 부르는 곳 둘 — 매출 알림 10분 확인(`/api/cron/sales`, Supabase pg_cron, 매출 알림이 켜져 있을 때)이 `after()`로, 그리고 Vercel 예약 `/api/cron/goods`(`vercel.json` `17 21 * * *` UTC = 한국 6시대, `CRON_SECRET` 필요). 먼저 온 쪽이 하고 나머지는 ‘오늘 함’으로 넘어가요. 실패하면 1시간 뒤 한 번 더, **하루 2번까지만**(비밀번호가 틀렸을 때 계정이 잠기지 않게) — 두 번째도 실패하면 웹 푸시로 알림.
 - **무엇을 맞추나**(`applyGoodsFile`): 빅솔론에 새로 생긴 상품 → 앱에 등록(태그 `빅솔론 자동 등록`, 재고 0). 있는 상품은 이름·분류·판매가·사용·재고 사용·바코드·상품 코드·외국어 이름/설명 중 **다른 칸만** 바꾸고 반영 시각을 맞춰 ‘반영 필요’가 안 생겨요. 읽은 뒤 앱에서 고쳐졌으면(`kiosk_changed_at` 다름) 덮지 않아요. **원가·재고·구매처는 안 건드림**(원가 원본은 앱 원가표, 빅솔론 ‘상품단가’엔 판매가가 있을 수도). 앱에만 있는 상품은 지우지 않아요.
 - **앱에서 고친 값 지키기**: ‘반영 필요’ 상품(앱에서 고치고 아직 빅솔론에 안 올림)인데 빅솔론 값과 다르면 건너뛰어요(`planImport` `keepAppEdits`). 값이 같으면 반영 완료로만. 수동 엑셀 가져오기에도 같은 토글(기본 켬).
 - 기록: `pos_sync_runs`에 `source = 'bixolon-goods'`(fetched = 파일 줄, inserted = 새 상품, applied = 수정, unmatched = 건너뜀, error = 실패 이유나 건너뜀 목록). 매출 가져오기 기록(`source = 'bixolon'`)과 섞이지 않게 앱의 매출 기록 목록은 `bixolon`만 읽어요.
 - 화면: **엑셀 · 빅솔론** 맨 위 ‘빅솔론 상품 자동 맞추기’ 카드 — 마지막 결과(새 상품·수정·건너뜀, 실패 이유), 관리자 **‘지금 맞추기’**(`POST /api/pos/goods`, 빅솔론에서 상품을 새로 등록한 직후처럼 아침까지 기다리기 싫을 때). 알림: 새 상품이 생겼거나 못 맞춘 상품이 있을 때만 웹 푸시(‘반영 필요’라 건너뛴 건 매일 알리지 않아요).
 - Vercel 환경변수: `BIXOLON_LOGIN_ID`, `BIXOLON_LOGIN_PASSWORD`(**Sensitive**). 비밀번호를 바꾸면 여기도 바꾸고 Redeploy. 둘 다 없으면 자동 맞추기는 꺼져 있어요.
+- **상품 사진 받기** (`src/lib/server/goods-photos.ts`, 2026-12-05 사장님 결정, 스키마 **v20**): 상품정보 엑셀엔 사진 칸이 없고 관리자 사이트도 한꺼번에 받는 기능이 없어서, 맞추기가 끝난 뒤 **같은 로그인으로** 목록(1번) → 사진을 한 장씩.
+  - 받는 것: 빅솔론에 사진이 있고(`imageFileId`), 앱 상품(상품 코드, 없으면 바코드로 찾음)에 **사진이 없거나**, 예전에 빅솔론에서 받은 사진(`bixolon/…`)인데 빅솔론 사진 번호가 바뀐 것. 사진 없는 상품 먼저, 그 안에선 최근 등록 먼저(NEW 상품이 먼저 사진을 받아요).
+  - 안 받는 것: 사장님이 앱에서 넣은 사진이 있는 상품(그게 우선 — 받는 동안 넣어도 덮지 않고 받은 파일을 지워요), `products.kiosk_image_id`가 지금 사진 번호와 같은 상품(이미 받았거나, 받아 봤는데 사진이 없던 것 — 그래서 **앱에서 사진을 지우면 다시 안 넣어요**).
+  - 양: **하루 100장**(`BIXOLON_PHOTOS_PER_DAY`, 못 받은 것도 요청이라 같이 셈), 사이에 0.6초 쉼. 처음 한 번은 며칠에 나눠 받고, 그다음엔 새 상품·바뀐 사진만. 빅솔론이 403·429로 막거나 답이 늦으면 그날은 바로 멈춰요(남은 건 다음 날).
+  - 저장: `sharp`로 1200px 안, JPEG(흰 바탕 — 키오스크 PNG는 배경이 투명한 경우가 많아서) → Storage `product-images/bixolon/{상품 id}-{사진 번호}.jpg`, 사진이 바뀌면 옛 파일은 지워요. `image_path`는 `kiosk_changed_at` 트리거 칸이 아니라 ‘반영 필요’가 안 생겨요.
+  - 시간: 매일 자동은 사진에 200초까지(`/api/cron/goods`·`/api/cron/sales` `maxDuration = 300`), 엑셀 화면 ‘지금 맞추기’는 25초까지(나머지는 다음 날 아침). v20 전이면 사진은 건너뛰고 “DB 업데이트(v20)가 필요해요”.
+  - 기록: `pos_sync_runs` `source = 'bixolon-images'` — fetched = 받을 사진(시작할 때), inserted = 받은 사진, unmatched = 못 받은 사진, applied = 남은 사진, error = 안내·못 받은 상품. 엑셀 화면 카드에 ‘사진: 받은 사진 n장 · 남은 m장’.
 - 주의: 관리자 사이트가 바뀌면 멈출 수 있어요(엑셀 대신 다른 것이 오면 “화면이 바뀌었을 수 있어요” 오류). 403/429는 빅솔론 방화벽. 이 계정은 키오스크 판매가까지 바꿀 수 있는 계정이라 값은 Vercel에만. 매장 노트북 중계 프로그램은 필요 없음(Vercel이 직접) — 빅솔론이 서버 로그인을 막으면 그때 노트북에서 받는 방식을 검토.
 - 체험 모드: 빅솔론에 접속하지 않고 예시 결과만 남겨요.
 

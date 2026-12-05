@@ -1,16 +1,20 @@
 /**
- * 빅솔론 관리자 사이트(ASP) 로그인으로 ‘상품정보 엑셀’ 받기 — 2026-12-05 사장님 결정.
+ * 빅솔론 관리자 사이트(ASP) 로그인으로 ‘상품정보 엑셀’ + 상품 사진 받기 — 2026-12-05 사장님 결정.
  *
- * 빅솔론은 상품 목록 외부 API가 없다고 해서, 사장님이 관리자 사이트에서 상품 관리 → ‘엑셀 다운로드’를 누르는 것과
- * 같은 요청을 서버가 대신 해요. **누를 때만**(자동 반복 없음): 로그인 → 엑셀 1번 → 로그아웃.
- * 매출은 지금처럼 공식 외부 API(bixolon.ts)로만 받아요.
+ * 빅솔론은 상품 목록 외부 API가 없다고 해서, 사장님이 관리자 사이트에서 상품 관리 화면을 여는 것과
+ * 같은 요청을 서버가 대신 해요. **하루 한 번(매일 아침) + ‘지금 맞추기’ 누를 때만** — 로그인 한 번에:
  *
  *   POST {BASE}/open/v2/auth/login   {username, password, isAutoLoginEnabled:false, device:"WEB"}
  *        → { accessToken, agencyId, hqId, brandId, shopId, ... }
  *   POST {BASE}/v2/master/goods/excel/download   {goodsIds:null}
  *        헤더 Authorization: Bearer {accessToken} + agency-id·hq-id·brand-id·shop-id (관리자 사이트와 같게)
- *        → 상품정보 엑셀(.xlsx) — 대량작업 양식과 같은 16칸, 상품 코드 포함
+ *        → 상품정보 엑셀(.xlsx) — 대량작업 양식과 같은 16칸, 상품 코드 포함 (사진은 없어요)
+ *   GET  {BASE}/v2/master/goods                  → 상품 목록 [{ id, code, barcode, imageFileId, ... }] (상품 관리 화면 첫 목록과 같아요)
+ *   GET  {BASE}/v2/master/goods/{id}/image       → 그 상품 사진 한 장 (상품 화면에서 상품을 누를 때와 같아요)
  *   POST {BASE}/open/v2/auth/logout
+ *
+ * 사진은 한꺼번에 받는 기능이 없어서 한 장씩 — 사장님 결정(2026-12-05)으로 **하루 100장까지**, 사이에 잠깐씩 쉬며.
+ * 빅솔론이 막으면(403·429) 그날은 바로 멈춰요. 매출은 지금처럼 공식 외부 API(bixolon.ts)로만 받아요.
  *
  * 아이디·비밀번호는 Vercel 환경변수에만 (브라우저·로그로 절대 안 나가요):
  *   BIXOLON_LOGIN_ID        관리자 사이트 로그인 아이디
@@ -99,35 +103,116 @@ async function logout(token: string, cookie: string) {
   }).catch(() => undefined);
 }
 
-/** 빅솔론 상품정보 엑셀(.xlsx) 그대로 — 로그인부터 로그아웃까지 한 번에 */
-export async function downloadGoodsExcel(): Promise<ArrayBuffer> {
+/** 로그인 한 번 동안 쓰는 열쇠 (밖으로 내보내지 않아요) */
+export interface AdminSession {
+  readonly headers: Record<string, string>;
+  readonly pwChange: boolean;
+}
+
+/** 로그인 → fn → 로그아웃 (실패해도 로그아웃은 꼭) */
+export async function withAdminSession<T>(fn: (s: AdminSession) => Promise<T>): Promise<T> {
   const { token, scope, cookie, pwChange } = await login();
+  const headers = { authorization: `Bearer ${token}`, ...scope, ...(cookie ? { cookie } : {}) };
   try {
-    const res = await fetch(`${BASE}/v2/master/goods/excel/download`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-        ...scope,
-        ...(cookie ? { cookie } : {}),
-      },
-      body: JSON.stringify({ goodsIds: null }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (res.status === 429) throw blocked(res.status);
-    if (!res.ok) {
-      const why = await bixolonMessage(res);
-      const hint = pwChange ? " 빅솔론이 비밀번호를 바꾸라고 하고 있어요 — 관리자 사이트에서 먼저 바꿔 주세요." : "";
-      throw new Error(`빅솔론에서 상품 엑셀을 받지 못했어요 (HTTP ${res.status}${why ? ` · ${why}` : ""}).${hint}`);
-    }
-    const buf = await res.arrayBuffer();
-    const head = new Uint8Array(buf.slice(0, 2));
-    if (head[0] !== 0x50 || head[1] !== 0x4b) {
-      throw new Error("빅솔론이 엑셀 대신 다른 것을 보냈어요. 관리자 사이트 화면이 바뀌었을 수 있어요 — 개발 쪽에서 확인이 필요해요.");
-    }
-    return buf;
+    return await fn({ headers, pwChange });
   } finally {
     await logout(token, cookie);
   }
+}
+
+/** 빅솔론 상품정보 엑셀(.xlsx) 그대로 */
+export async function goodsExcel(s: AdminSession): Promise<ArrayBuffer> {
+  const res = await fetch(`${BASE}/v2/master/goods/excel/download`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...s.headers },
+    body: JSON.stringify({ goodsIds: null }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 429) throw blocked(res.status);
+  if (!res.ok) {
+    const why = await bixolonMessage(res);
+    const hint = s.pwChange ? " 빅솔론이 비밀번호를 바꾸라고 하고 있어요 — 관리자 사이트에서 먼저 바꿔 주세요." : "";
+    throw new Error(`빅솔론에서 상품 엑셀을 받지 못했어요 (HTTP ${res.status}${why ? ` · ${why}` : ""}).${hint}`);
+  }
+  const buf = await res.arrayBuffer();
+  const head = new Uint8Array(buf.slice(0, 2));
+  if (head[0] !== 0x50 || head[1] !== 0x4b) {
+    throw new Error("빅솔론이 엑셀 대신 다른 것을 보냈어요. 관리자 사이트 화면이 바뀌었을 수 있어요 — 개발 쪽에서 확인이 필요해요.");
+  }
+  return buf;
+}
+
+/** 빅솔론 상품 목록의 한 줄 — 사진 받기에 쓰는 칸만 */
+export interface BixolonGoods {
+  id: number;
+  code: string;
+  barcode: string | null;
+  name: string;
+  /** 사진 파일 번호 — 없으면 사진 없음, 바뀌면 사진이 바뀐 거예요 */
+  imageFileId: string | null;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+
+/** 상품 목록 (요청 한 번) */
+export async function goodsList(s: AdminSession): Promise<BixolonGoods[]> {
+  const res = await fetch(`${BASE}/v2/master/goods`, {
+    headers: { accept: "application/json", ...s.headers },
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 403 || res.status === 429) throw blocked(res.status);
+  if (!res.ok) {
+    const why = await bixolonMessage(res);
+    throw new Error(`빅솔론 상품 목록을 받지 못했어요 (HTTP ${res.status}${why ? ` · ${why}` : ""}).`);
+  }
+  const body = (await res.json().catch(() => null)) as unknown;
+  const rows = Array.isArray(body)
+    ? body
+    : Array.isArray((body as { data?: unknown })?.data)
+      ? (body as { data: unknown[] }).data
+      : Array.isArray((body as { content?: unknown })?.content)
+        ? (body as { content: unknown[] }).content
+        : null;
+  if (!rows) throw new Error("빅솔론 상품 목록 모양이 예상과 달라요. 관리자 사이트가 바뀌었을 수 있어요 — 개발 쪽에서 확인이 필요해요.");
+  const out: BixolonGoods[] = [];
+  for (const r of rows as Record<string, unknown>[]) {
+    const id = Number(r?.id);
+    if (!Number.isFinite(id) || id <= 0) continue;
+    const file = str(r.imageFileId);
+    out.push({ id, code: str(r.code), barcode: str(r.barcode) || null, name: str(r.name), imageFileId: file || null });
+  }
+  return out;
+}
+
+export type GoodsImage =
+  | { ok: true; bytes: Uint8Array; type: string }
+  /** permanent = 다시 받아도 같아요(사진 없음·모양 이상) → 같은 사진 번호는 다시 안 받아요 */
+  | { ok: false; permanent: boolean; why: string };
+
+/** 사진 한 장 너무 크면 안 받아요 */
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/** 상품 사진 한 장 (요청 한 번). 빅솔론이 막으면(403·429) 던져요 — 그날 사진 받기는 거기서 멈춰요 */
+export async function goodsImage(s: AdminSession, goodsId: number): Promise<GoodsImage> {
+  const res = await fetch(`${BASE}/v2/master/goods/${goodsId}/image`, {
+    headers: { accept: "image/*", ...s.headers },
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 403 || res.status === 429) throw blocked(res.status);
+  if (res.status === 404 || res.status === 204) return { ok: false, permanent: true, why: "빅솔론에 사진이 없어요" };
+  if (!res.ok) return { ok: false, permanent: res.status < 500, why: `HTTP ${res.status}` };
+  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (type.includes("json") || type.startsWith("text/")) return { ok: false, permanent: true, why: "사진 대신 다른 것이 왔어요" };
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!bytes.length) return { ok: false, permanent: true, why: "빅솔론에 사진이 없어요" };
+  if (bytes.length > MAX_IMAGE_BYTES) return { ok: false, permanent: true, why: "사진이 너무 커요 (10MB 넘음)" };
+  return { ok: true, bytes, type };
+}
+
+/** 빅솔론 상품정보 엑셀(.xlsx) 그대로 — 로그인부터 로그아웃까지 한 번에 */
+export async function downloadGoodsExcel(): Promise<ArrayBuffer> {
+  return withAdminSession(goodsExcel);
 }
