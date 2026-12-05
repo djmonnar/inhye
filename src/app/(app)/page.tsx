@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  Cctv,
   ChevronRight,
   FileSpreadsheet,
   Flower2,
@@ -22,7 +23,7 @@ import { Loading, ProductThumb, Sheet } from "@/components/ui";
 import { SHOP_NAME } from "@/lib/config";
 import { needsKioskSync, num, relTime, stockLevel, won } from "@/lib/format";
 import { actDay, kstToday } from "@/lib/day";
-import { useMoves, useOrders, usePosSales, usePrintJobs, useProducts } from "@/lib/queries";
+import { useCctvStatus, useMoves, useOrders, usePosSales, usePrintJobs, useProducts } from "@/lib/queries";
 
 function greeting() {
   const h = new Date().getHours();
@@ -43,6 +44,8 @@ export default function HomePage() {
   });
   const { data: todaySales = [] } = usePosSales(todayIso);
   const { data: orders = [] } = useOrders();
+  // 매장 CCTV는 관리자만 (손님이 찍힌 화면) — 노트북이 켜져 있는지 같이 보여 줘요
+  const { data: cctv } = useCctvStatus(user?.role === "admin");
   const [chatOpen, setChatOpen] = useState(false);
   const [kstDay] = useState(kstToday);
   const orderAlert = useMemo(() => {
@@ -122,6 +125,27 @@ export default function HomePage() {
           </Link>
         ))}
       </section>
+
+      {/* 매장 CCTV 바로 보기 (관리자, 노트북 연결한 뒤) */}
+      {user?.role === "admin" && cctv?.ready && cctv.paired && (
+        <Link href="/cctv" className="card flex items-center gap-3 border-soda-300 bg-soda-100 p-4">
+          <span className="relative shrink-0">
+            <Cctv className="text-soda-700" />
+            <span
+              className={`absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-soda-100 ${cctv.online ? "bg-matcha-500" : "bg-ink-faint"}`}
+            />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-cute text-lg">매장 CCTV 바로 보기</p>
+            <p className="truncate text-sm text-ink-soft">
+              {cctv.online
+                ? (cctv.error ?? "매장 노트북 연결됨 · 누르면 바로 보여요")
+                : `매장 노트북이 꺼져 있어요${cctv.seenAt ? ` · 마지막 신호 ${relTime(cctv.seenAt)}` : ""}`}
+            </p>
+          </div>
+          <ChevronRight className="text-ink-soft" />
+        </Link>
+      )}
 
       {/* 알림 */}
       {(stats.out > 0 || stats.low > 0) && (
