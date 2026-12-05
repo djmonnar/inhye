@@ -621,3 +621,41 @@ export interface KakaoStatus {
   /** 알림 보낼 한국 시각 (0~23시) */
   briefHour: number;
 }
+
+/** 매장 CCTV (v18) — 매장 노트북 프로그램이 Tapo 카메라를 읽어 볼 때만 1초에 한 장씩 올려요 */
+export interface CctvCam {
+  no: number;
+  name: string;
+}
+
+export interface CctvStatus {
+  /** v18 함수가 있는지 (없으면 /setup에서 DB 업데이트) */
+  ready: boolean;
+  /** 노트북 연결 열쇠를 만들었는지 */
+  paired: boolean;
+  /** 노트북이 45초 안에 신호를 보냈는지 */
+  online: boolean;
+  seenAt: string | null;
+  /** 노트북 프로그램이 알려 준 것 */
+  agent: { v?: string; host?: string; cams?: CctvCam[] } | null;
+  /** 최근 10분 안의 문제 (카메라 비밀번호가 틀렸어요 …) */
+  error: string | null;
+  /** 이번 달(한국) CCTV로 보여 준 양과 한도 (바이트) */
+  usedBytes: number;
+  capBytes: number;
+}
+
+export interface CctvView {
+  paired: boolean;
+  online: boolean;
+  /** 최근 30초 안의 노트북 문제 */
+  error: string | null;
+  /** 지금 화면의 사진 시각 */
+  frameAt: string | null;
+  /** since 뒤 새 사진 (base64 JPEG) — 없으면 null */
+  image: string | null;
+  /** 이번 달 한도를 다 써서 멈췄어요 */
+  capped: boolean;
+  usedBytes: number;
+  capBytes: number;
+}

@@ -1,5 +1,6 @@
 import type { PostgrestError } from "@supabase/supabase-js";
-import { IMAGE_BUCKET, SUPABASE_URL } from "../config";
+import { IMAGE_BUCKET, SUPABASE_KEY, SUPABASE_URL } from "../config";
+import { cctvCode } from "../cctv";
 import { shiftDay, tidyOrder } from "../day";
 import { cleanBarcodeInput, nextStoreBarcodes, STORE_CODE_LENGTHS, storeCodeLike } from "../format";
 import { blobToDataUrl } from "../image";
@@ -12,6 +13,8 @@ import type {
   AiReport,
   AppUser,
   BulkProductRow,
+  CctvStatus,
+  CctvView,
   Member,
   KakaoBotStatus,
   KakaoStatus,
@@ -699,6 +702,63 @@ export function createSupabaseStore(): DataStore {
 
     async kakaoBotStatus() {
       return api<KakaoBotStatus>("/api/kakao/bot", "GET");
+    },
+
+    async cctvStatus() {
+      const { data, error } = await sb.rpc("cctv_status");
+      if (error) {
+        if (["PGRST202", "42883", "PGRST205", "42P01"].includes(error.code)) {
+          return { ready: false, paired: false, online: false, seenAt: null, agent: null, error: null, usedBytes: 0, capBytes: 0 };
+        }
+        fail(error);
+      }
+      const d = (data ?? {}) as Record<string, unknown>;
+      return {
+        ready: true,
+        paired: Boolean(d.paired),
+        online: Boolean(d.online),
+        seenAt: (d.seen_at as string | null) ?? null,
+        agent: (d.agent as CctvStatus["agent"]) ?? null,
+        error: (d.error as string | null) ?? null,
+        usedBytes: Number(d.used ?? 0),
+        capBytes: Number(d.cap ?? 0),
+      } satisfies CctvStatus;
+    },
+
+    async cctvPair() {
+      const { data, error } = await sb.rpc("cctv_new_token");
+      if (error) {
+        if (error.code === "PGRST202" || error.code === "42883") {
+          throw new StoreError("DB 업데이트가 필요해요. 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 눌러 주세요.");
+        }
+        fail(error);
+      }
+      return cctvCode({ app: window.location.origin, url: SUPABASE_URL, key: SUPABASE_KEY, token: String(data) });
+    },
+
+    async cctvWatch(cam, hd, since) {
+      const { data, error } = await sb.rpc("cctv_watch", { p_cam: cam, p_hd: hd, p_since: since });
+      if (error) fail(error);
+      const d = (data ?? {}) as Record<string, unknown>;
+      return {
+        paired: Boolean(d.paired),
+        online: Boolean(d.online),
+        error: (d.error as string | null) ?? null,
+        frameAt: (d.frame_at as string | null) ?? null,
+        image: (d.image as string | null) ?? null,
+        capped: Boolean(d.capped),
+        usedBytes: Number(d.used ?? 0),
+        capBytes: Number(d.cap ?? 0),
+      } satisfies CctvView;
+    },
+
+    async cctvStop() {
+      await sb.rpc("cctv_stop");
+    },
+
+    async cctvForget() {
+      const { error } = await sb.rpc("cctv_forget");
+      if (error) fail(error);
     },
 
     async kakaoBotCode() {

@@ -7,6 +7,8 @@ import type {
   AiReport,
   AppUser,
   BulkProductRow,
+  CctvStatus,
+  CctvView,
   Member,
   MemberInput,
   MoveInput,
@@ -176,6 +178,17 @@ export interface DataStore {
   kakaoTest(): Promise<{ sent: boolean; text: string }>;
   /** 매일 알림 보낼 시각(한국 0~23시) 바꾸기 (관리자) */
   kakaoSetHour(hour: number): Promise<void>;
+
+  /** 매장 CCTV 연결 상태 (관리자, v18) — v18 전 DB면 ready: false */
+  cctvStatus(): Promise<CctvStatus>;
+  /** 노트북 연결 코드를 새로 만들어요 (관리자) — 예전 노트북 연결은 끊겨요. 코드는 한 번만 보여요 */
+  cctvPair(): Promise<string>;
+  /** 보고 있어요 + 새 사진 (관리자). 20초 안에 다시 불러야 노트북이 계속 보내요 */
+  cctvWatch(cam: number, hd: boolean, since: string | null): Promise<CctvView>;
+  /** 그만 보기 (화면을 닫을 때) */
+  cctvStop(): Promise<void>;
+  /** 노트북 연결 끊기 (관리자) */
+  cctvForget(): Promise<void>;
 
   /** 카카오 챗봇: 연결 상태·연결된 사람 */
   kakaoBotStatus(): Promise<KakaoBotStatus>;

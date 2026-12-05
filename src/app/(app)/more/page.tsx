@@ -5,6 +5,7 @@ import {
   BellRing,
   BookOpen,
   Bot,
+  Cctv,
   ChevronRight,
   ClipboardList,
   FileSpreadsheet,
@@ -46,6 +47,9 @@ export default function MorePage() {
     { href: "/orders", icon: Flower2, label: "주문 · 주문 비서", desc: "꽃다발 예약 주문을 채팅으로 등록, 카톡 알림" },
     { href: "/sales", icon: BarChart3, label: "매출 · 빅솔론 연동", desc: "키오스크 판매를 받아 재고 자동 차감" },
     { href: "/alerts", icon: BellRing, label: "매출 알림", desc: "결제가 생기면 폰으로 (아이폰은 홈 화면 앱)" },
+    ...(user?.role === "admin"
+      ? [{ href: "/cctv", icon: Cctv, label: "매장 CCTV", desc: "Tapo 카메라 화면을 앱에서 (매장 노트북이 보내 줘요)" }]
+      : []),
     { href: "/reorder", icon: ClipboardList, label: "발주", desc: "품절 · 품절 임박을 거래처별로, 주문 목록 복사" },
     { href: "/report", icon: Sparkles, label: "AI 가게 리포트", desc: "기간 정리, 발주 추천, 이번 주 할 일, 신상 소개 글" },
     { href: "/excel", icon: FileSpreadsheet, label: "엑셀 · 빅솔론 대량등록", desc: "빅솔론 대량작업 엑셀 내보내기/가져오기, 백업" },

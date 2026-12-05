@@ -28,7 +28,7 @@ npm run build
 
 ```
 src/app/(app)/        로그인 후 화면: 홈, products, costs(원가표), alerts(매출 알림), scan, reorder, suppliers, excel, labels,
-                      print-station, sales(+receipts, settle=A/B 정산), orders, report, members, guide, history, more, kakao-bot(챗봇 연결)
+                      print-station, sales(+receipts, settle=A/B 정산), orders, report, members, guide, history, more, kakao-bot(챗봇 연결), cctv(매장 CCTV, 관리자)
 src/app/login, setup  로그인(자동 로그인) / 처음 설정(SQL 안내, 관리자 계정)
 src/app/api/          alerts(+subscribe, test — 매출 알림), cron/sales(pg_cron이 10분마다), setup/admin, setup/schema(DB에 schema.sql 바로 적용), members, pos/status, pos/sync, pos/live(빅솔론 하루치 바로 보기, 저장 없음), pos/receipts(영수증별, 저장 없음), pos/settle(기간 상품별+분류명, 정산의 A/B 쪽, 최대 31일 — 꽃다발 주문은 store.settleOrders), orders/chat(주문 비서), pos/goods(빅솔론 상품 맞추기 ‘지금 맞추기’, 관리자), cron/goods(빅솔론 상품 매일 자동 맞추기 — Vercel 예약, cron/sales도 하루 한 번 같이 부름), logen/{status,register,slips,check}(로젠택배 — 궁중수라간 서버 logenRelay 경유), kakao/{status,connect,callback,test}, kakao/skill(카카오 챗봇 스킬 서버), kakao/bot(챗봇 연결 코드·연결 관리), cron/orders(매일 알림), ai/{product,link,promo,report}
 src/components/       ui.tsx(공용 UI), OrderChat(주문 비서 — 주문 화면·홈 떠 있는 버튼 공용), WhenPicker(날짜·시간 버튼), DayNav, ProductForm, BarcodeScanner, StockSheet, SupplierSheet,
@@ -38,8 +38,9 @@ src/lib/server/       서버 전용: admin.ts(서비스 키, 권한), schema.ts(
                       kakao-bot/: bot.ts(챗봇 말 해석·대화 흐름·주문 — DB 없이 시험 가능), ai.ts(AI 해석기·주문 비서 연결), howto.ts(“발주 어떻게 해?” 사용법 답), kakao.ts(오픈빌더 응답·길이 제한·콜백), types.ts(BotDb·BotAi), supabase-db.ts
 src/lib/              excel.ts(빅솔론 양식), tspl.ts / labelCanvas.ts / usbPrinter.ts(라벨 직접 인쇄),
                       format.ts, queries.ts, report.ts, sources.ts(거래처별 가격 정렬·최저가 — 앱·챗봇 공용), josa.ts(을/를·이/가 조사),
-                      orderParse.ts(주문 한 줄을 AI 없이 바로 읽기 — 주문 비서 앞단), settle.ts(정산 묶기 — A·B 분류명 + 💐 꽃다발 주문 settleOrders, 챗봇 기간·사람·날짜 읽기), priceList.ts(주문 가격표 — 챗봇·주문 비서·주문 화면, 가격 바뀌면 여기만), shipNotice.ts(손님께 보낼 송장 안내문 — 챗봇·주문 비서, 문구 바뀌면 여기만), carriers.ts(택배사 이름·송장번호 읽기·배송 조회 링크), paid.ts(입금 확인 — 챗봇·주문 비서의 입금 처리·묻기 말 읽기와 답), supplierKind.ts(구매처 구분 5가지 — 이름·순서·말 읽기, 앱·챗봇·엑셀 공용), costSheet.ts(원가표 계산)
+                      orderParse.ts(주문 한 줄을 AI 없이 바로 읽기 — 주문 비서 앞단), settle.ts(정산 묶기 — A·B 분류명 + 💐 꽃다발 주문 settleOrders, 챗봇 기간·사람·날짜 읽기), priceList.ts(주문 가격표 — 챗봇·주문 비서·주문 화면, 가격 바뀌면 여기만), shipNotice.ts(손님께 보낼 송장 안내문 — 챗봇·주문 비서, 문구 바뀌면 여기만), carriers.ts(택배사 이름·송장번호 읽기·배송 조회 링크), paid.ts(입금 확인 — 챗봇·주문 비서의 입금 처리·묻기 말 읽기와 답), supplierKind.ts(구매처 구분 5가지 — 이름·순서·말 읽기, 앱·챗봇·엑셀 공용), costSheet.ts(원가표 계산), cctv.ts(CCTV 연결 코드·설치 명령)
 public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해도 안전해야 함)
+public/cctv-agent/    매장 노트북 CCTV 중계 프로그램 (Windows PowerShell 5.1 + ffmpeg): install.ps1(붙여 넣기 설치), popo-cctv.ps1(늘 켜 둠 — 고치면 $Version 꼭 올리기, 노트북이 6시간마다 스스로 바꿔요)
 ```
 
 ## 4. 꼭 지킬 규칙
@@ -80,6 +81,7 @@ public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해
 | OpenAI | ✅ 사진→상품정보, 링크→상품정보, 홍보글, 가게 리포트, 주문 비서 (`OPENAI_API_KEY`) | [features.md](docs/wiki/features.md) |
 | 카카오톡 ‘나에게 보내기’ | ✅ 연결·테스트 발송 확인(2026-11-10). 보내는 시간은 주문 화면에서 선택(스키마 v4 `app_settings`) | [orders-kakao.md](docs/wiki/orders-kakao.md) |
 | 로젠택배 API | 🟡 미리 만들어 둠(2026-11-16): 계약 코드·키 대기. 궁중수라간 Firebase 고정 IP(34.50.34.252)의 별도 함수 `logenRelay`를 거쳐요 — `djmonnar/gjsuragan` 브랜치 `logen-relay-popohouse`에 올림(2026-11-16, 유닛 627·lint·smoke 통과). 머지·Secret·배포는 사용자 | [logen.md](docs/wiki/logen.md) |
+| 매장 CCTV (Tapo) | 🟡 만들어 둠(2026-12-05, 스키마 v18): 매장 노트북 중계 프로그램이 볼 때만 1초에 한 장. 실제 노트북·카메라 첫 설치 확인 필요 | [cctv.md](docs/wiki/cctv.md) |
 | 매출 알림 (웹 푸시) | ✅ 사장님 아이폰(홈 화면 앱)에서 테스트 알림 도착 확인(2026-12-04). 진짜 결제 알림은 pg_cron 10분 확인으로 | [sales-alerts.md](docs/wiki/sales-alerts.md) |
 | 카카오 챗봇 (오픈빌더 스킬) | ✅ 카톡에서 주문 등록 동작 확인(2026-11-13) + **AI 해석·주문 비서**(정해진 모양 주문은 AI 없이 바로 `orderParse.ts`, AI가 5초 넘으면 ‘결과 보기’). **폴백 블록 콜백 켬(2026-11-14)** → 콜백 블록은 매번 `useCallback:true`가 먼저여야 해서 route가 대기 문구 없이 `{useCallback:true}` 후 콜백으로 답 |  [suppliers-kakao-bot.md](docs/wiki/suppliers-kakao-bot.md) |
 
@@ -105,6 +107,7 @@ public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해
 19. **매출 알림 (스키마 v15, 2026-12-04)**: 새 결제 → 웹 푸시(아이폰은 iOS 16.4+ 홈 화면 앱) + 카톡 선택. Supabase **pg_cron**이 10분마다 `/api/cron/sales`(열쇠는 `sales_alert_state.token`) → `pollSales`가 빅솔론 영수증에서 처음 보는 결제를 알려요. VAPID·열쇠는 서버가 만들어 서버 전용 표에. 화면 `/alerts`, 서비스 워커 `public/sw.js`(캐시 없음). `/setup`에서 v15 적용. 자세히 [sales-alerts.md](docs/wiki/sales-alerts.md).
 20. **원가표 (스키마 v16, 2026-12-05)**: `products.pack_cost`(세트로 산 값)·`pack_qty`(개수) — 세트 원가가 있으면 저장할 때 `cost_price` = 세트 ÷ 개수(반올림). 화면 `/costs`(상품 머리말·더보기): 거래처·세트 원가·개수·1개당 원가·1개당 판매가·마진·마진율 — PC(마우스 화면 `pointer-fine`, 폭이 아니라 — 윈도우 배율 때문)는 넓은 표(엔터 = 아래 칸), 폰·태블릿은 카드(‘다음’ = 다음 칸), 자동·표·카드 고르기는 기기에 기억, 치는 동안 바로 계산. 칸은 누르면 비고(지금 값은 회색) 엔터로 저장(폰에서 숫자가 뒤에 붙지 않게), 0 = 지우기. 저장은 상품마다 한 줄로(빨리 연달아 고쳐도 앞 값을 덮지 않게). 계산 `src/lib/costSheet.ts`, 엑셀 `exportCostSheet`(수식). 판매가·원가 변경은 kiosk_changed_at → 빅솔론 엑셀 ‘바뀐 상품’. `/setup`에서 v16 적용.
 21. **구매처 구분 · 원가표 분류/가격 기록/바로 추가 (스키마 v17, 2026-12-05)**: `suppliers.kind` = `online`·`band`(네이버밴드)·`namdo`(남도마켓)·`offline`·`etc` + 예전 `wholesale`(도매, 새로는 안 고름). 이름·순서·말 읽기는 `src/lib/supplierKind.ts` 하나(앱·챗봇·엑셀 공용). 원가표: 분류별 묶기, 구매처 구분 거르기·‘새 구매처’, 원가가 바뀌면 2.5초 뒤 `recordPrice`로 가격 기록(▲▼ 표시·기록 창), 머리말 ‘＋ 상품 추가’(반영 필요 → 빅솔론 대량등록). `/setup`에서 v17 적용.
+22. **매장 CCTV (스키마 v18, 2026-12-05)**: `cctv_state`(열쇠 해시·신호·보는 중·이번 달 사용량)·`cctv_frames`(카메라별 최신 사진 한 장) — 표는 직접 권한 없음, 관리자 RPC(`cctv_status`·`cctv_watch`·`cctv_new_token`·`cctv_stop`·`cctv_forget`)와 노트북 RPC(`cctv_agent_poll`·`cctv_agent_frame`, 열쇠 확인)로만. 녹화 없음·소리 없음·관리자만. Supabase egress 보호: 한 달 `cctv_cap()` 1.5GB + 화면 3분 자동 멈춤. 노트북 프로그램은 `public/cctv-agent/`(Windows에서 직접 돌려 본 적 없음 — 첫 설치 때 확인). `/setup`에서 v18 적용. 자세히 [cctv.md](docs/wiki/cctv.md).
 11. **(준비 중) 로젠택배 · 네이버 스마트스토어 (2026-11-16)**: 사용자가 로젠 계약 코드 발급을 기다리는 중. 송장은 스마트스토어 굿스플로(윈도우 노트북)로 시작. 앱 연동(커머스API 주문 가져오기·발송처리)은 사용자가 원할 때 — 호출 IP 등록 요건부터 확인. 정산 귀속(A·B·따로)과 재고 겹침은 사용자 결정 필요.
 
 결정·발견 기록은 [`docs/wiki/decisions.md`](docs/wiki/decisions.md)에 날짜순으로 있어요.

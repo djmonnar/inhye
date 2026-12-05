@@ -206,6 +206,61 @@ function readUser(): AppUser | null {
 
 let demoGoodsRun: PosSyncRun | null = null;
 
+/** 체험 모드 CCTV — 노트북 없이 가짜 매장 그림을 1초에 한 장 그려요 */
+const demoCctv = { paired: false, used: 0, frameSec: 0, frameAt: null as string | null };
+
+function demoCctvFrame(hd: boolean): string | null {
+  if (typeof document === "undefined") return null;
+  const w = hd ? 1280 : 640;
+  const h = Math.round((w * 9) / 16);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const u = w / 640;
+  const now = new Date();
+  g.fillStyle = "#f3e6d8";
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = "#cdb59a";
+  g.fillRect(0, 250 * u, w, h - 250 * u);
+  // 선반과 소품
+  const colors = ["#f7a1b5", "#9fd3c7", "#ffd77a", "#b5a6f2", "#f4b183", "#8cc0f0"];
+  for (let row = 0; row < 3; row++) {
+    g.fillStyle = "#a8835f";
+    g.fillRect(40 * u, (70 + row * 60) * u, 300 * u, 8 * u);
+    for (let i = 0; i < 9; i++) {
+      g.fillStyle = colors[(i + row * 2) % colors.length];
+      g.fillRect((48 + i * 32) * u, (44 + row * 60) * u, 24 * u, 26 * u);
+    }
+  }
+  // 키오스크
+  g.fillStyle = "#444";
+  g.fillRect(470 * u, 120 * u, 70 * u, 140 * u);
+  g.fillStyle = "#7fd3ff";
+  g.fillRect(478 * u, 130 * u, 54 * u, 60 * u);
+  // 지나가는 손님 (초마다 조금씩)
+  const t = (now.getSeconds() % 20) / 20;
+  const x = (60 + t * 380) * u;
+  g.fillStyle = "#6b5b95";
+  g.beginPath();
+  g.arc(x, 215 * u, 16 * u, 0, Math.PI * 2);
+  g.fill();
+  g.fillRect(x - 14 * u, 232 * u, 28 * u, 60 * u);
+  // CCTV 글자
+  g.fillStyle = "rgba(0,0,0,0.45)";
+  g.fillRect(0, 0, w, 26 * u);
+  g.fillStyle = "#fff";
+  g.font = `${14 * u}px sans-serif`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  g.fillText(
+    `체험 화면 · 매장  ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
+    10 * u,
+    18 * u,
+  );
+  return c.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
+}
+
 export function createDemoStore(): DataStore {
   const store: DataStore = {
     mode: "demo",
@@ -816,6 +871,43 @@ export function createDemoStore(): DataStore {
 
     async kakaoBotUnlink() {
       throw new StoreError("체험 모드에서는 카카오 챗봇을 쓸 수 없어요.");
+    },
+
+    async cctvStatus() {
+      return {
+        ready: true,
+        paired: demoCctv.paired,
+        online: demoCctv.paired,
+        seenAt: demoCctv.paired ? new Date().toISOString() : null,
+        agent: demoCctv.paired ? { v: "체험", host: "체험 노트북", cams: [{ no: 1, name: "매장" }, { no: 2, name: "계산대" }] } : null,
+        error: null,
+        usedBytes: demoCctv.used,
+        capBytes: 1610612736,
+      };
+    },
+
+    async cctvPair() {
+      demoCctv.paired = true;
+      return btoa(JSON.stringify({ a: typeof window === "undefined" ? "" : window.location.origin, u: "demo", k: "demo", t: "0".repeat(64) }));
+    },
+
+    async cctvWatch(_cam, hd, since) {
+      const base = { paired: demoCctv.paired, online: demoCctv.paired, error: null, capped: false, capBytes: 1610612736 };
+      if (!demoCctv.paired) return { ...base, frameAt: null, image: null, usedBytes: demoCctv.used };
+      const sec = Math.floor(Date.now() / 1000);
+      if (sec !== demoCctv.frameSec) {
+        demoCctv.frameSec = sec;
+        demoCctv.frameAt = new Date(sec * 1000).toISOString();
+      }
+      const image = since === demoCctv.frameAt ? null : demoCctvFrame(hd);
+      demoCctv.used += image?.length ?? 0;
+      return { ...base, frameAt: demoCctv.frameAt, image, usedBytes: demoCctv.used };
+    },
+
+    async cctvStop() {},
+
+    async cctvForget() {
+      demoCctv.paired = false;
     },
   };
   return store;

@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 17,
+    'version', 18,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -928,6 +928,238 @@ alter table public.products add constraint products_pack_qty_check check (pack_q
 alter table public.suppliers drop constraint if exists suppliers_kind_check;
 alter table public.suppliers add constraint suppliers_kind_check
   check (kind in ('online', 'band', 'namdo', 'offline', 'etc', 'wholesale'));
+
+-- ---------------------------------------------------------------------
+-- 매장 CCTV (v18, 2026-12-05): 매장 노트북 프로그램(public/cctv-agent/popo-cctv.ps1)이 Tapo 카메라(RTSP)를 읽어
+-- 관리자가 CCTV 화면을 보고 있을 때만 1초에 한 장씩 최신 사진을 올려요.
+--   녹화·저장 없음: 카메라마다 최신 사진 한 장만 덮어쓰고, 아무도 안 보면 1분 뒤 지워요. 소리 없음.
+--   cctv_state  = 노트북 연결 열쇠(해시만)·마지막 신호·누가 보는 중인지·이번 달 사용량 (한 줄)
+--   cctv_frames = 카메라별 최신 사진 한 장
+-- 두 표는 아무도 직접 못 읽어요. 관리자 함수(cctv_status·cctv_watch …)와 노트북 함수(cctv_agent_*, 열쇠 확인)로만.
+-- Supabase 무료 플랜은 한 달 보내기(egress)가 5GB라, CCTV는 한 달 cctv_cap() 바이트까지만 보여 줘요.
+-- ---------------------------------------------------------------------
+create table if not exists public.cctv_state (
+  id integer primary key default 1 check (id = 1),
+  token_hash text,
+  token_at timestamptz,
+  seen_at timestamptz,
+  agent jsonb,
+  last_error text,
+  error_at timestamptz,
+  watch_until timestamptz,
+  watch_cam integer not null default 1,
+  watch_hd boolean not null default false,
+  used_month text,
+  used_bytes bigint not null default 0
+);
+
+create table if not exists public.cctv_frames (
+  cam integer primary key check (cam between 1 and 8),
+  frame bytea,
+  frame_at timestamptz
+);
+-- JPEG는 더 안 줄어들어서 압축 시도 없이 바로 저장해요
+alter table public.cctv_frames alter column frame set storage external;
+
+alter table public.cctv_state enable row level security;
+alter table public.cctv_frames enable row level security;
+revoke all on public.cctv_state, public.cctv_frames from anon, authenticated;
+
+-- 한 달에 CCTV로 보여 줄 수 있는 양 (1.5GB) — Supabase 무료 플랜 5GB 중 나머지는 앱이 써요
+create or replace function public.cctv_cap() returns bigint
+language sql immutable as $$ select 1610612736::bigint $$;
+
+create or replace function public.cctv_hash(p_token text) returns text
+language sql immutable as $$
+  select encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex');
+$$;
+
+-- 이번 달(한국) 사용량
+create or replace function public.cctv_used(s public.cctv_state) returns bigint
+language sql stable as $$
+  select case when s.used_month = to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM') then coalesce(s.used_bytes, 0) else 0 end;
+$$;
+
+-- 관리자: 노트북 연결 열쇠를 새로 만들어요 (한 번만 보여 줘요 — DB엔 해시만). 예전 노트북 연결은 끊겨요
+create or replace function public.cctv_new_token() returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  tok text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 할 수 있어요' using errcode = '42501';
+  end if;
+  insert into public.cctv_state (id, token_hash, token_at) values (1, public.cctv_hash(tok), now())
+  on conflict (id) do update set
+    token_hash = excluded.token_hash, token_at = excluded.token_at,
+    seen_at = null, agent = null, last_error = null, error_at = null, watch_until = null;
+  delete from public.cctv_frames;
+  return tok;
+end $$;
+
+-- 관리자: 연결 상태
+create or replace function public.cctv_status() returns json
+language plpgsql stable security definer set search_path = public as $$
+declare
+  s public.cctv_state;
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 볼 수 있어요' using errcode = '42501';
+  end if;
+  select * into s from public.cctv_state where id = 1;
+  return json_build_object(
+    'paired', s.token_hash is not null,
+    'online', coalesce(s.seen_at > now() - interval '45 seconds', false),
+    'seen_at', s.seen_at,
+    'agent', s.agent,
+    'error', case when s.error_at > now() - interval '10 minutes' then s.last_error end,
+    'error_at', s.error_at,
+    'used', case when s.id is null then 0 else public.cctv_used(s) end,
+    'cap', public.cctv_cap()
+  );
+end $$;
+
+-- 관리자: 보고 있어요 (20초 동안 유효 — 화면이 계속 불러요) + 새 사진이 있으면 같이 (base64 JPEG)
+create or replace function public.cctv_watch(p_cam integer default 1, p_hd boolean default false, p_since timestamptz default null)
+returns json
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  s public.cctv_state;
+  f public.cctv_frames;
+  v_cam integer := greatest(1, least(8, coalesce(p_cam, 1)));
+  v_hd boolean := coalesce(p_hd, false);
+  v_month text := to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM');
+  v_used bigint;
+  v_img text;
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 볼 수 있어요' using errcode = '42501';
+  end if;
+  select * into s from public.cctv_state where id = 1;
+  if s.token_hash is null then
+    return json_build_object('paired', false, 'online', false);
+  end if;
+  v_used := public.cctv_used(s);
+  if v_used >= public.cctv_cap() then
+    update public.cctv_state set watch_until = null where id = 1 and watch_until is not null;
+    return json_build_object('paired', true, 'online', coalesce(s.seen_at > now() - interval '45 seconds', false),
+      'capped', true, 'used', v_used, 'cap', public.cctv_cap());
+  end if;
+  select * into f from public.cctv_frames where cctv_frames.cam = v_cam;
+  if f.frame is not null and f.frame_at > now() - interval '30 seconds' and (p_since is null or f.frame_at > p_since) then
+    v_img := translate(encode(f.frame, 'base64'), E'\n', '');
+  end if;
+  update public.cctv_state set
+    watch_until = case
+      when watch_until is null or watch_until < now() + interval '12 seconds' or watch_cam <> v_cam or watch_hd <> v_hd
+      then now() + interval '20 seconds' else watch_until end,
+    watch_cam = v_cam,
+    watch_hd = v_hd,
+    used_bytes = case when used_month = v_month then used_bytes else 0 end + coalesce(length(v_img), 0),
+    used_month = v_month
+  where id = 1;
+  return json_build_object(
+    'paired', true,
+    'online', coalesce(s.seen_at > now() - interval '45 seconds', false),
+    'seen_at', s.seen_at,
+    'error', case when s.error_at > now() - interval '30 seconds' then s.last_error end,
+    'frame_at', case when f.frame_at > now() - interval '30 seconds' then f.frame_at end,
+    'image', v_img,
+    'used', v_used + coalesce(length(v_img), 0),
+    'cap', public.cctv_cap()
+  );
+end $$;
+
+-- 관리자: 그만 보기 (화면을 닫을 때 — 안 불러도 20초 뒤 저절로 멈춰요)
+create or replace function public.cctv_stop() returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 할 수 있어요' using errcode = '42501';
+  end if;
+  update public.cctv_state set watch_until = null where id = 1 and watch_until is not null;
+end $$;
+
+-- 관리자: 노트북 연결 끊기 (열쇠·사진 모두 지워요)
+create or replace function public.cctv_forget() returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 할 수 있어요' using errcode = '42501';
+  end if;
+  update public.cctv_state set token_hash = null, token_at = null, seen_at = null, agent = null,
+    last_error = null, error_at = null, watch_until = null
+  where id = 1;
+  delete from public.cctv_frames;
+end $$;
+
+-- 노트북: ‘켜져 있어요’ + 지금 봐야 하는지 묻기. p_error = '' 이면 문제 없음, null 이면 그대로
+create or replace function public.cctv_agent_poll(p_token text, p_agent jsonb default null, p_error text default null)
+returns json
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  s public.cctv_state;
+  v_watch boolean;
+begin
+  select * into s from public.cctv_state where id = 1;
+  if s.token_hash is null or s.token_hash <> public.cctv_hash(p_token) then
+    return json_build_object('ok', false);
+  end if;
+  v_watch := coalesce(s.watch_until > now(), false);
+  if s.seen_at is null or s.seen_at < now() - interval '15 seconds'
+     or (p_agent is not null and s.agent is distinct from p_agent)
+     or (p_error is not null and p_error is distinct from coalesce(s.last_error, ''))
+     or (p_error <> '' and (s.error_at is null or s.error_at < now() - interval '10 seconds')) then
+    update public.cctv_state set
+      seen_at = now(),
+      agent = coalesce(p_agent, agent),
+      last_error = case when p_error is null then last_error else nullif(left(p_error, 300), '') end,
+      error_at = case when p_error is null then error_at when p_error = '' then null else now() end
+    where id = 1;
+  end if;
+  if not v_watch then
+    update public.cctv_frames set frame = null, frame_at = null
+    where frame is not null and frame_at < now() - interval '1 minute';
+  end if;
+  return json_build_object('ok', true, 'watch', v_watch, 'cam', s.watch_cam, 'hd', s.watch_hd);
+end $$;
+
+-- 노트북: 최신 사진 한 장 (base64 JPEG). 아무도 안 보고 있으면 저장하지 않아요
+create or replace function public.cctv_agent_frame(p_token text, p_cam integer, p_jpeg text)
+returns json
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  s public.cctv_state;
+  v_img bytea;
+begin
+  select * into s from public.cctv_state where id = 1;
+  if s.token_hash is null or s.token_hash <> public.cctv_hash(p_token) then
+    return json_build_object('ok', false);
+  end if;
+  if not coalesce(s.watch_until > now(), false) then
+    return json_build_object('ok', true, 'watch', false, 'cam', s.watch_cam, 'hd', s.watch_hd);
+  end if;
+  if p_jpeg is null or length(p_jpeg) > 800000 then
+    raise exception '사진이 너무 커요' using errcode = '22023';
+  end if;
+  v_img := decode(p_jpeg, 'base64');
+  if length(v_img) < 100 or substring(v_img from 1 for 2) <> '\xffd8'::bytea then
+    raise exception 'JPEG 사진이 아니에요' using errcode = '22023';
+  end if;
+  insert into public.cctv_frames (cam, frame, frame_at)
+  values (greatest(1, least(8, coalesce(p_cam, 1))), v_img, now())
+  on conflict (cam) do update set frame = excluded.frame, frame_at = excluded.frame_at;
+  update public.cctv_state set seen_at = now(), last_error = null, error_at = null
+  where id = 1 and (seen_at is null or seen_at < now() - interval '15 seconds' or last_error is not null);
+  return json_build_object('ok', true, 'watch', true, 'cam', s.watch_cam, 'hd', s.watch_hd);
+end $$;
+
+revoke execute on function public.cctv_new_token(), public.cctv_status(), public.cctv_watch(integer, boolean, timestamptz),
+  public.cctv_stop(), public.cctv_forget() from public, anon;
+grant execute on function public.cctv_new_token(), public.cctv_status(), public.cctv_watch(integer, boolean, timestamptz),
+  public.cctv_stop(), public.cctv_forget() to authenticated;
+grant execute on function public.cctv_agent_poll(text, jsonb, text), public.cctv_agent_frame(text, integer, text)
+  to anon, authenticated;
 
 -- 새로 만든 표·함수를 API가 바로 알아보게 해요 (schema cache 새로고침)
 notify pgrst, 'reload schema';
