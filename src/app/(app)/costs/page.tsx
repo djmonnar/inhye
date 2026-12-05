@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, CircleAlert, Download, Loader2, Search } from "lucide-react";
+import { Check, CircleAlert, Download, LayoutGrid, Loader2, Search, Table2, Wand2 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { toInput } from "@/components/ProductForm";
 import { useToast } from "@/components/providers";
 import { Loading, PageHeader } from "@/components/ui";
@@ -21,6 +21,9 @@ import type { Product, ProductInput, Supplier } from "@/lib/types";
  */
 
 type SortKey = "name" | "rate" | "missing";
+/** 보기: 자동 = 마우스 화면(PC)은 표, 손가락 화면(폰·태블릿)은 카드. 이 기기에 기억해요 */
+type View = "auto" | "table" | "cards";
+const VIEW_KEY = "popo.costsView";
 type RowState = "saving" | "saved" | "error";
 /** 고칠 수 있는 숫자 칸 */
 type Col = "pack_cost" | "pack_qty" | "cost_price" | "sale_price";
@@ -60,6 +63,27 @@ export default function CostsPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [state, setState] = useState<Record<string, RowState>>({});
   const [exporting, setExporting] = useState(false);
+  const [view, setView] = useState<View>("auto");
+
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(VIEW_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore per-device preference after mount
+      if (v === "table" || v === "cards") setView(v);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function pickView(v: View) {
+    setView(v);
+    try {
+      if (v === "auto") localStorage.removeItem(VIEW_KEY);
+      else localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  }
 
   const supName = useMemo(() => new Map(suppliers.map((s) => [s.id, s.name])), [suppliers]);
 
@@ -217,17 +241,31 @@ export default function CostsPage() {
               판매 중지도
             </button>
           </div>
+          {/* 보기 고르기 — 폰은 늘 카드라 태블릿·PC에서만 */}
+          <div className="hidden items-center gap-1.5 md:ml-auto md:flex" role="group" aria-label="보기">
+            {(
+              [
+                ["auto", "자동", Wand2, "PC는 표, 폰·태블릿은 카드"],
+                ["table", "표", Table2, "늘 표로"],
+                ["cards", "카드", LayoutGrid, "늘 카드로"],
+              ] as const
+            ).map(([k, t, Icon, tip]) => (
+              <button key={k} type="button" title={tip} className="chip px-2.5 py-1 text-xs" data-on={view === k} onClick={() => pickView(k)}>
+                <Icon size={14} /> {t}
+              </button>
+            ))}
+          </div>
         </section>
 
-        {/* PC: 표 (엔터 = 아래 칸) */}
-        <section className="card hidden p-0 lg:block">
+        {/* PC: 표 (엔터 = 아래 칸) — ‘자동’이면 마우스 화면에서. 창 폭이 좁아도(윈도우 배율 125·150%) 표로 보여요 */}
+        <section className={`card p-0 ${view === "cards" ? "hidden" : view === "table" ? "hidden md:block" : "hidden md:pointer-fine:block"}`}>
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="text-xs text-ink-soft">
                 {["상품명", "거래처", "세트 원가", "개수", "1개당 원가", "1개당 판매가", "마진", "마진율", ""].map((h, i) => (
                   <th
                     key={i}
-                    className={`sticky top-[4.5rem] z-10 border-b-2 border-line bg-cream px-2 py-2 font-semibold first:rounded-tl-3xl first:pl-4 last:rounded-tr-3xl ${i >= 2 && i <= 7 ? "text-right" : "text-left"}`}
+                    className={`sticky top-[4.5rem] z-10 border-b-2 border-line bg-cream px-1.5 py-2 font-semibold first:rounded-tl-3xl first:pl-4 last:rounded-tr-3xl xl:px-2 ${i >= 2 && i <= 7 ? "text-right" : "text-left"}`}
                   >
                     {h}
                   </th>
@@ -243,13 +281,15 @@ export default function CostsPage() {
           {!rows.length && <p className="py-8 text-center text-ink-soft">찾는 상품이 없어요</p>}
         </section>
 
-        {/* 폰·태블릿: 상품마다 카드 (‘다음’ = 다음 칸) — 태블릿은 두 줄 */}
-        <section className="space-y-2 md:grid md:grid-cols-2 md:gap-2 md:space-y-0 lg:hidden">
-          {rows.map((p, i) => (
-            <MobileCard key={p.id} {...rowProps(p, i)} />
-          ))}
-          {!rows.length && <p className="card py-8 text-center text-ink-soft md:col-span-2">찾는 상품이 없어요</p>}
-        </section>
+        {/* 폰·태블릿: 상품마다 카드 (‘다음’ = 다음 칸) — 넓으면 두세 줄 */}
+        <div className={view === "cards" ? "" : view === "table" ? "md:hidden" : "md:pointer-fine:hidden"}>
+          <section className="space-y-2 md:grid md:grid-cols-2 md:gap-2 md:space-y-0 xl:grid-cols-3">
+            {rows.map((p, i) => (
+              <MobileCard key={p.id} {...rowProps(p, i)} />
+            ))}
+            {!rows.length && <p className="card py-8 text-center text-ink-soft md:col-span-full">찾는 상품이 없어요</p>}
+          </section>
+        </div>
 
         <section className="space-y-1 px-1 text-xs leading-relaxed text-ink-soft">
           <p>· 세트로 샀으면 <b>세트 원가</b>와 <b>개수</b>만 넣어요 → 치는 동안 1개당 원가·마진이 바로 계산돼요. 낱개로 샀으면 1개당 원가에 바로 넣어요.</p>
@@ -306,6 +346,9 @@ function SupplierSelect({ p, suppliers, onChange, className }: { p: Product; sup
   );
 }
 
+/** 표 칸 — 좁은 PC 창(1280 미만)에선 조금 촘촘히 */
+const TD = "px-1.5 py-1.5 text-right xl:px-2";
+
 /** PC 표 한 줄 */
 function DeskRow({ p, i, suppliers, state, onSupplier, onCommit }: RowProps) {
   const { live, set } = useLive();
@@ -319,35 +362,36 @@ function DeskRow({ p, i, suppliers, state, onSupplier, onCommit }: RowProps) {
       value={stored(p, col)}
       onLive={set(col)}
       onCommit={(n) => onCommit(p, col, n)}
+      width="w-20 xl:w-24"
       {...extra}
     />
   );
   return (
     <tr className={p.is_active ? "" : "opacity-60"}>
-      <td className="max-w-56 py-1.5 pl-4 pr-2">
+      <td className="max-w-56 py-1.5 pl-4 pr-1.5 xl:pr-2">
         <Link href={`/products/${p.id}`} className="line-clamp-2 font-semibold leading-tight hover:underline">
           {p.name}
         </Link>
       </td>
-      <td className="px-2 py-1.5">
-        <SupplierSelect p={p} suppliers={suppliers} onChange={onSupplier} className="w-36 rounded-lg border border-line bg-white px-1.5 py-1.5 text-sm xl:w-44" />
+      <td className="px-1.5 py-1.5 xl:px-2">
+        <SupplierSelect p={p} suppliers={suppliers} onChange={onSupplier} className="w-28 rounded-lg border border-line bg-white px-1.5 py-1.5 text-sm lg:w-36 xl:w-44" />
       </td>
-      <td className="px-2 py-1.5 text-right">{cell("pack_cost", { placeholder: "세트로 샀으면" })}</td>
-      <td className="px-2 py-1.5 text-right">{cell("pack_qty", { placeholder: "1", min: 1, max: 100000, width: "w-16" })}</td>
-      <td className="px-2 py-1.5 text-right">
+      <td className={TD}>{cell("pack_cost", { placeholder: "세트일 때" })}</td>
+      <td className={TD}>{cell("pack_qty", { placeholder: "1", min: 1, max: 100000, width: "w-14 xl:w-16" })}</td>
+      <td className={TD}>
         {c.hasPack ? (
-          <span className="inline-block w-24 rounded-lg bg-cream px-2 py-1.5 text-right tabular-nums" title="세트 원가 ÷ 개수 (자동)">
+          <span className="inline-block w-20 rounded-lg bg-cream px-2 py-1.5 text-right tabular-nums xl:w-24" title="세트 원가 ÷ 개수 (자동)">
             {num(c.unit)}
           </span>
         ) : (
           cell("cost_price")
         )}
       </td>
-      <td className="px-2 py-1.5 text-right">{cell("sale_price")}</td>
-      <td className={`px-2 py-1.5 text-right tabular-nums ${c.margin !== null && c.margin < 0 ? "text-danger" : ""}`}>
+      <td className={TD}>{cell("sale_price")}</td>
+      <td className={`${TD} whitespace-nowrap tabular-nums ${c.margin !== null && c.margin < 0 ? "text-danger" : ""}`}>
         {c.margin === null ? <span className="text-ink-faint">-</span> : won(c.margin)}
       </td>
-      <td className={`px-2 py-1.5 text-right font-semibold tabular-nums ${rateTone(c.rate)}`}>{c.rate === null ? "-" : `${c.rate}%`}</td>
+      <td className={`${TD} font-semibold tabular-nums ${rateTone(c.rate)}`}>{c.rate === null ? "-" : `${c.rate}%`}</td>
       <td className="w-7 pr-3 text-center">
         <StateIcon state={state} />
       </td>
