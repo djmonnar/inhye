@@ -34,6 +34,14 @@ const nextConfig: NextConfig = {
   // DB 바로 적용(/api/setup/schema)이 서버에서 schema.sql 을 읽어요
   outputFileTracingIncludes: { "/api/setup/schema": ["./public/schema.sql"] },
   serverExternalPackages: ["pg"],
+  // 예전 상품·구매처 주소(/products/{id}) → 새 정적 화면(?id=). 카톡에 남은 링크·즐겨찾기가 그대로 열려요 (src/lib/links.ts)
+  async redirects() {
+    return [
+      { source: "/products/:id/edit", destination: "/products/edit?id=:id", permanent: false },
+      { source: "/products/:id((?!new$|view$|edit$)[^/]+)", destination: "/products/view?id=:id", permanent: false },
+      { source: "/suppliers/:id((?!view$)[^/]+)", destination: "/suppliers/view?id=:id", permanent: false },
+    ];
+  },
   // 직원용 챗봇 안내(로그인 없이 열리는 정적 페이지)
   async rewrites() {
     return [{ source: "/kakao-guide", destination: "/kakao-guide.html" }];

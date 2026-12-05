@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { EmptyState, Loading, PageHeader, Segmented } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { num, won } from "@/lib/format";
 import { useMoves, useProducts, useSupplierMap } from "@/lib/queries";
 import type { MoveKind } from "@/lib/types";
@@ -63,7 +64,7 @@ export default function HistoryPage() {
                         {LABEL[m.kind]}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <Link href={`/products/${m.product_id}`} className="block truncate font-medium">
+                        <Link href={productHref(m.product_id)} className="block truncate font-medium">
                           {names.get(m.product_id) ?? "삭제된 상품"}
                         </Link>
                         <p className="truncate text-xs text-ink-faint">

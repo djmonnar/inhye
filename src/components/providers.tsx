@@ -1,6 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import {
   createContext,
   useCallback,
@@ -8,10 +9,14 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { IS_DEMO } from "@/lib/config";
+import { CACHE_MAX_AGE, CACHE_VERSION, createQueryPersister, shouldPersistQuery } from "@/lib/queryPersist";
 import { store } from "@/lib/store";
 import type { AppUser } from "@/lib/types";
+import { readCachedUser, subscribeCachedUser, writeCachedUser } from "@/lib/userCache";
 import { Mascot, type Mood } from "./Mascot";
 
 /* ---------------------------------- auth ---------------------------------- */
@@ -25,41 +30,52 @@ interface AuthState {
 
 const AuthCtx = createContext<AuthState | null>(null);
 
+/** 기기에 저장해 둔 지난 데이터 (체험 모드는 데이터가 이미 이 기기에 있어서 안 써요) */
+const persister = IS_DEMO ? null : createQueryPersister();
+const noUser = () => null;
+
+/**
+ * 로그인 상태. 앱을 열면 기억해 둔 사용자(userCache)로 화면부터 그리고, 뒤에서 진짜 로그인 상태를 확인해요
+ * — 예전엔 서버 답을 기다리는 동안 포포만 떠 있었어요.
+ */
 function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const [user, setUser] = useState<AppUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const user = useSyncExternalStore(subscribeCachedUser, readCachedUser, noUser);
+  const [checked, setChecked] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const next = await store().getUser().catch(() => null);
-    setUser(next);
-    setLoading(false);
-  }, []);
+  /** 지난 사용자의 데이터를 화면·기기에서 지워요 */
+  const forget = useCallback(async () => {
+    qc.clear();
+    await persister?.removeClient();
+  }, [qc]);
+
+  /** 서버가 알려 준 지금 사용자 (null = 로그인 안 됨) */
+  const settle = useCallback(
+    async (next: AppUser | null) => {
+      const before = readCachedUser();
+      if (before && before.id !== next?.id) await forget();
+      writeCachedUser(next);
+      setChecked(true);
+    },
+    [forget],
+  );
+  // 인터넷이 안 돼서 확인을 못 했어요 — 기억해 둔 사용자가 있으면 그대로(저장된 화면), 없으면 로그인 화면으로
+  const unsure = useCallback(() => setChecked(true), []);
+
+  const refresh = useCallback(() => store().getUser().then(settle, unsure), [settle, unsure]);
 
   useEffect(() => {
-    let alive = true;
-    store()
-      .getUser()
-      .catch(() => null)
-      .then((u) => {
-        if (!alive) return;
-        setUser(u);
-        setLoading(false);
-      });
-    const off = store().onAuthChange(() => void refresh());
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [refresh]);
+    store().getUser().then(settle, unsure);
+    return store().onAuthChange(() => void refresh());
+  }, [refresh, settle, unsure]);
 
   const signOut = useCallback(async () => {
     await store().signOut();
-    qc.clear();
-    setUser(null);
-  }, [qc]);
+    await forget();
+    writeCachedUser(null);
+  }, [forget]);
 
-  return <AuthCtx.Provider value={{ user, loading, refresh, signOut }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, loading: !checked && !user, refresh, signOut }}>{children}</AuthCtx.Provider>;
 }
 
 export function useAuth(): AuthState {
@@ -121,15 +137,28 @@ export function Providers({ children }: { children: ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true },
+          // gcTime: 기기에 저장해 둔 지난 데이터가 꺼내자마자 버려지지 않게 하루 (기본 5분)
+          queries: { staleTime: 30_000, gcTime: 24 * 3600_000, retry: 1, refetchOnWindowFocus: true },
         },
       }),
   );
+  const tree = (
+    <AuthProvider>
+      <ToastProvider>{children}</ToastProvider>
+    </AuthProvider>
+  );
+  if (!persister) return <QueryClientProvider client={qc}>{tree}</QueryClientProvider>;
   return (
-    <QueryClientProvider client={qc}>
-      <AuthProvider>
-        <ToastProvider>{children}</ToastProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+    <PersistQueryClientProvider
+      client={qc}
+      persistOptions={{
+        persister,
+        maxAge: CACHE_MAX_AGE,
+        buster: CACHE_VERSION,
+        dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+      }}
+    >
+      {tree}
+    </PersistQueryClientProvider>
   );
 }

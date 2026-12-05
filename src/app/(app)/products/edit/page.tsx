@@ -1,12 +1,13 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { ProductForm } from "@/components/ProductForm";
 import { EmptyState, Loading, PageHeader } from "@/components/ui";
 import { useProduct } from "@/lib/queries";
 
-export default function EditProductPage() {
-  const { id } = useParams<{ id: string }>();
+function EditProduct() {
+  const id = useSearchParams().get("id") ?? "";
   const { product, isLoading } = useProduct(id);
   if (isLoading) return <Loading />;
   if (!product)
@@ -17,4 +18,12 @@ export default function EditProductPage() {
       </>
     );
   return <ProductForm key={product.id} product={product} />;
+}
+
+export default function EditProductPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <EditProduct />
+    </Suspense>
+  );
 }

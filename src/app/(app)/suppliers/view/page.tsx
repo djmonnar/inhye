@@ -2,19 +2,20 @@
 
 import { Globe, MessageCircle, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
 import { KIND_LABEL, KIND_STYLE, SupplierSheet } from "@/components/SupplierSheet";
 import { ConfirmSheet, EmptyState, Loading, PageHeader, ProductThumb, StockBadge } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { ensureUrl, hostOf, num, relTime, won } from "@/lib/format";
 import { useMoves, useProducts, useRefresh, useSources, useSuppliers } from "@/lib/queries";
 import { j } from "@/lib/josa";
 import { cheapest } from "@/lib/sources";
 import { store } from "@/lib/store";
 
-export default function SupplierDetailPage() {
-  const { id } = useParams<{ id: string }>();
+function SupplierDetail() {
+  const id = useSearchParams().get("id") ?? "";
   const router = useRouter();
   const toast = useToast();
   const refresh = useRefresh();
@@ -132,7 +133,7 @@ export default function SupplierDetailPage() {
             <ul className="space-y-2">
               {items.map(({ p, price, priceAt, isMain, cheaperElsewhere }) => (
                 <li key={p.id}>
-                  <Link href={`/products/${p.id}`} className="card flex items-center gap-3 p-2.5">
+                  <Link href={productHref(p.id)} className="card flex items-center gap-3 p-2.5">
                     <ProductThumb product={p} className="h-12 w-12" frame="rounded-xl border-2" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">
@@ -187,5 +188,13 @@ export default function SupplierDetailPage() {
         }}
       />
     </div>
+  );
+}
+
+export default function SupplierDetailPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <SupplierDetail />
+    </Suspense>
   );
 }

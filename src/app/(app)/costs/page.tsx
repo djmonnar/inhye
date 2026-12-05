@@ -7,6 +7,7 @@ import { emptyProduct, toInput } from "@/components/ProductForm";
 import { useToast } from "@/components/providers";
 import { SupplierSheet } from "@/components/SupplierSheet";
 import { Loading, PageHeader, Sheet } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { marginOf, marginRateOf, rateTone, unitCostOf } from "@/lib/costSheet";
 import { download, exportCostSheet } from "@/lib/excel";
 import { num, searchText, shortDate, won } from "@/lib/format";
@@ -617,7 +618,7 @@ function DeskRow({ p, i, groups, state, sub, logs, onSupplier, onNewSupplier, on
   return (
     <tr className={p.is_active ? "" : "opacity-60"}>
       <td className="max-w-56 py-1.5 pl-4 pr-1.5 xl:pr-2">
-        <Link href={`/products/${p.id}`} className="line-clamp-1 font-semibold leading-tight hover:underline">
+        <Link href={productHref(p.id)} className="line-clamp-1 font-semibold leading-tight hover:underline">
           {p.name}
         </Link>
         {sub && <p className="mt-0.5 truncate text-[11px] text-ink-faint">{sub}</p>}
@@ -682,7 +683,7 @@ function MobileCard({ p, i, groups, state, sub, logs, onSupplier, onNewSupplier,
     <div className={`card space-y-2.5 p-3 ${p.is_active ? "" : "opacity-60"}`}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <Link href={`/products/${p.id}`} className="line-clamp-2 font-semibold leading-tight">
+          <Link href={productHref(p.id)} className="line-clamp-2 font-semibold leading-tight">
             {p.name}
           </Link>
           {sub && <p className="mt-0.5 truncate text-[11px] text-ink-faint">{sub}</p>}
@@ -767,7 +768,7 @@ function PriceHistory({ product, logs, supById }: { product: Product; logs: Pric
       )}
       <p className="text-xs leading-relaxed text-ink-soft">
         원가표에서 1개당 원가를 바꾸거나(구매처가 있을 때) 입고할 때 개당 값을 적으면 자동으로 쌓여요. 구매처마다 최근 값은{" "}
-        <Link href={`/products/${product.id}`} className="underline">
+        <Link href={productHref(product.id)} className="underline">
           상품 화면 ‘거래처별 가격’
         </Link>
         에서 볼 수 있어요.

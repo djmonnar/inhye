@@ -2,10 +2,12 @@
 
 import { Check, ChevronRight, CircleHelp, Plus, ReceiptText, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { DayNav } from "@/components/DayNav";
 import { useAuth, useToast } from "@/components/providers";
 import { EmptyState, Loading, PageHeader, ProductThumb, Toggle } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { IS_DEMO } from "@/lib/config";
 import { kstToday, shiftDay } from "@/lib/day";
 import { num, relTime, shortDate, won } from "@/lib/format";
@@ -45,46 +47,40 @@ function LiveSales({ products }: { products: Product[] }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 주소의 날짜는 화면이 뜬 뒤에만 읽을 수 있어요
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today) setDay(d);
   }, [today]);
-  const [data, setData] = useState<PosLive | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const byCode = useMemo(
-    () => new Map(products.filter((p) => p.kiosk_code).map((p) => [p.kiosk_code as string, p])),
-    [products],
-  );
-
-  const load = useCallback(async (d: string) => {
-    setLoading(true);
-    setError("");
-    try {
-      const live = await store().posLive(d);
-      setData(live);
-      if (live.linked || live.created || live.followed) {
+  // 지난 결과를 먼저 보여 주고 뒤에서 새로 받아요 (같은 날짜는 서버도 1분 동안 같은 결과). 빅솔론을 더 자주 부르지 않게 화면에 돌아왔다고 다시 받지는 않아요
+  const live = useQuery({
+    queryKey: ["pos-live", day],
+    queryFn: async () => {
+      const r = await store().posLive(day);
+      if (r.linked || r.created || r.followed) {
         // 코드를 붙였거나 빅솔론 상품을 자동 등록했어요 → 상품 목록을 새로 받아 바로 연결돼 보이게
         await refresh("products");
         toast(
           [
-            live.created ? `빅솔론 상품 ${live.created}개를 앱에 자동 등록했어요` : "",
-            live.linked ? `이름이 같은 상품 ${live.linked}개에 빅솔론 코드를 붙였어요` : "",
-            live.followed ? `빅솔론에서 바뀐 판매가·이름 ${live.followed}개를 앱에도 맞췄어요` : "",
+            r.created ? `빅솔론 상품 ${r.created}개를 앱에 자동 등록했어요` : "",
+            r.linked ? `이름이 같은 상품 ${r.linked}개에 빅솔론 코드를 붙였어요` : "",
+            r.followed ? `빅솔론에서 바뀐 판매가·이름 ${r.followed}개를 앱에도 맞췄어요` : "",
           ]
             .filter(Boolean)
             .join(" · "),
           "wow",
         );
       }
-    } catch (e) {
-      setData(null);
-      setError(e instanceof Error ? e.message : "빅솔론에서 받아오지 못했어요.");
-    } finally {
-      setLoading(false);
-    }
-  }, [refresh, toast]);
+      return r;
+    },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const error = live.error ? (live.error instanceof Error ? live.error.message : "빅솔론에서 받아오지 못했어요.") : "";
+  const data: PosLive | null = live.error ? null : (live.data ?? null);
+  const loading = live.isFetching;
+  const load = () => void live.refetch();
+  const byCode = useMemo(
+    () => new Map(products.filter((p) => p.kiosk_code).map((p) => [p.kiosk_code as string, p])),
+    [products],
+  );
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 날짜를 바꾸면 그날 판매를 받아와요
-    void load(day);
-  }, [day, load]);
 
   const items = useMemo(() => [...(data?.items ?? [])].sort((a, b) => b.qty - a.qty), [data]);
   const totalQty = items.reduce((n, it) => n + it.qty, 0);
@@ -94,7 +90,7 @@ function LiveSales({ products }: { products: Product[] }) {
     <section className="card p-4">
       <div className="mb-1 flex items-center justify-between gap-2">
         <p className="font-cute text-lg">빅솔론 판매 바로 보기</p>
-        <button type="button" className="btn-ghost btn-sm" onClick={() => void load(day)} disabled={loading}>
+        <button type="button" className="btn-ghost btn-sm" onClick={load} disabled={loading}>
           <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> 새로고침
         </button>
       </div>
@@ -139,7 +135,7 @@ function LiveSales({ products }: { products: Product[] }) {
                   )}
                   <div className="min-w-0 flex-1">
                     {p ? (
-                      <Link href={`/products/${p.id}`} className="block truncate text-sm font-medium">
+                      <Link href={productHref(p.id)} className="block truncate text-sm font-medium">
                         {p.name}
                       </Link>
                     ) : (
@@ -431,7 +427,7 @@ export default function SalesPage() {
                   {stats.top.map((t) => (
                     <li key={t.key} className="grid grid-cols-[7rem_1fr_2.5rem] items-center gap-2 text-sm" title={`${t.name}: ${t.qty}개 · ${won(t.amount)}`}>
                       {t.productId ? (
-                        <Link href={`/products/${t.productId}`} className="truncate text-ink">
+                        <Link href={productHref(t.productId)} className="truncate text-ink">
                           {byId.get(t.productId)?.name ?? t.name}
                         </Link>
                       ) : (

@@ -27,7 +27,7 @@ npm run build
 ## 3. 코드 지도
 
 ```
-src/app/(app)/        로그인 후 화면: 홈, products, costs(원가표), alerts(매출 알림), scan, reorder, suppliers, excel, labels,
+src/app/(app)/        로그인 후 화면: 홈, products(+view·edit — 상세·고치기는 `?id=`), costs(원가표), alerts(매출 알림), scan, reorder, suppliers, excel, labels,
                       print-station, sales(+receipts, settle=A/B 정산), orders, report, members, guide, history, more, kakao-bot(챗봇 연결), cctv(매장 CCTV, 관리자)
 src/app/login, setup  로그인(자동 로그인) / 처음 설정(SQL 안내, 관리자 계정)
 src/app/api/          alerts(+subscribe, test — 매출 알림), cron/sales(pg_cron이 10분마다 — 새 결제·취소 알림 + 재고 자동 차감), setup/admin, setup/schema(DB에 schema.sql 바로 적용), members, pos/status, pos/sync, pos/live(빅솔론 하루치 바로 보기, 저장 없음), pos/receipts(영수증별, 저장 없음), pos/settle(기간 상품별+분류명, 정산의 A/B 쪽, 최대 31일 — 꽃다발 주문은 store.settleOrders), orders/chat(주문 비서), pos/goods(빅솔론 상품 맞추기 ‘지금 맞추기’, 관리자), pos/upload(빅솔론에 바로 올리기 — 미리 확인·올리기·사진·상품 하나 바로(`mode: one`), 관리자가 누를 때만), pos/auto(재고 자동 차감 켜기·끄기, 관리자), cron/goods(빅솔론 상품 매일 자동 맞추기 — Vercel 예약, cron/sales도 하루 한 번 같이 부름), logen/{status,register,slips,check}(로젠택배 — 궁중수라간 서버 logenRelay 경유), kakao/{status,connect,callback,test}, kakao/skill(카카오 챗봇 스킬 서버), kakao/bot(챗봇 연결 코드·연결 관리), cron/orders(매일 알림), ai/{product,link,promo,report}
@@ -36,7 +36,7 @@ src/components/       ui.tsx(공용 UI), OrderChat(주문 비서 — 주문 화�
 src/lib/store/        데이터 계층 인터페이스(types.ts) + supabase-store.ts + demo-store.ts
 src/lib/server/       서버 전용: admin.ts(서비스 키, 권한), schema.ts(pg로 schema.sql 적용), orders.ts(주문 비서·알림 글), kakao.ts(나에게 보내기), logen.ts(로젠 Open API — 주문등록·송장번호, 중계/직접·시험 모드), pos.ts, bixolon.ts(매출 외부 API), bixolon-admin.ts(관리자 사이트 로그인 → 상품 엑셀·목록·사진), goods-sync.ts(상품 엑셀 → 앱에 맞추기, 하루 한 번), goods-photos.ts(빅솔론 상품 사진 하루 100장 — 같은 로그인), kiosk-printer.ts(프린터 상태 읽기 — 같은 로그인에 한 번), kiosk-upload.ts(빅솔론에 올리기 — 엑셀 읽기→저장→다시 받아 확인, 사진 올리기), openai.ts, ai-*.ts, fetch-page.ts
                       kakao-bot/: bot.ts(챗봇 말 해석·대화 흐름·주문 — DB 없이 시험 가능), ai.ts(AI 해석기·주문 비서 연결), howto.ts(“발주 어떻게 해?” 사용법 답), kakao.ts(오픈빌더 응답·길이 제한·콜백), types.ts(BotDb·BotAi), supabase-db.ts
-src/lib/              excel.ts(빅솔론 양식), tspl.ts / labelCanvas.ts / usbPrinter.ts(라벨 직접 인쇄),
+src/lib/              links.ts(상품·구매처 상세 주소 — `?id=`), queryPersist.ts(받은 데이터를 기기에 저장해 먼저 보여 주기)·userCache.ts(마지막 사용자 기억 — 로딩 줄이기), excel.ts(빅솔론 양식), tspl.ts / labelCanvas.ts / usbPrinter.ts(라벨 직접 인쇄),
                       format.ts, queries.ts, report.ts, sources.ts(거래처별 가격 정렬·최저가 — 앱·챗봇 공용), josa.ts(을/를·이/가 조사),
                       orderParse.ts(주문 한 줄을 AI 없이 바로 읽기 — 주문 비서 앞단), settle.ts(정산 묶기 — A·B 분류명 + 💐 꽃다발 주문 settleOrders, 챗봇 기간·사람·날짜 읽기), priceList.ts(주문 가격표 — 챗봇·주문 비서·주문 화면, 가격 바뀌면 여기만), shipNotice.ts(손님께 보낼 송장 안내문 — 챗봇·주문 비서, 문구 바뀌면 여기만), carriers.ts(택배사 이름·송장번호 읽기·배송 조회 링크), paid.ts(입금 확인 — 챗봇·주문 비서의 입금 처리·묻기 말 읽기와 답), supplierKind.ts(구매처 구분 5가지 — 이름·순서·말 읽기, 앱·챗봇·엑셀 공용), costSheet.ts(원가표 계산), salesAlert.ts(새 결제·취소·재고 임박 고르기와 알림 글 — 계산만, 시험 쉬움), kioskUpload.ts(빅솔론에 올릴 줄 만들기·읽은 값 확인·올린 뒤 확인 — 계산만), kioskPrinter.ts(프린터 상태 이름·알릴 것 고르기 — 계산만), cctv.ts(CCTV 연결 코드·설치 명령)
 public/schema.sql     Supabase 스키마 전체 (멱등 — 여러 번 실행해도 안전해야 함)
@@ -55,13 +55,14 @@ public/cctv-agent/    매장 노트북 CCTV 중계 프로그램 (Windows PowerSh
   삭제는 관리자만. `pos_sales`는 서버(서비스 키)만 쓰고, `apply_pos_sales()`는 `service_role`만 실행.
 - **재고는 이동 기록으로만 바꿔요**: `adjust_stock()` RPC(앱) / `apply_pos_sales()`(빅솔론 매출). `stock_qty`를 직접 덮어쓰지 않기.
 - **UI 문구**: 해요체, 짧게, 오류는 무엇을 하면 되는지까지. 숫자는 `won()`/`num()` 사용.
+- **로딩 줄이기 규칙 (2026-12-06, [performance.md](docs/wiki/performance.md))**: `[id]` 같은 동적 화면을 새로 만들지 않기(누를 때마다 서버 왕복) — `?id=` + `useSearchParams()`(`<Suspense>` 안)로, 빌드 결과에서 화면은 전부 `○`. 상품·구매처 링크는 `src/lib/links.ts`(`productHref` 등)로만. 새 조회를 기기에 저장하려면 `queryPersist.ts`의 `PERSIST_KEYS`에(실시간·직원 목록은 넣지 않기), 저장 모양이 바뀌면 `CACHE_VERSION` 올리기. 빅솔론을 부르는 조회는 `refetchOnWindowFocus: false`. `store().getUser()`는 확인을 못 하면 던져요(null = 로그아웃).
 - Tailwind v4 주의: 기본 요소 스타일은 `@layer base` 안에(밖에 두면 유틸리티를 이겨버려요). `@apply`로 쓸 클래스는 `@utility`로.
 - TypeScript 6은 `@types/*`를 자동 포함하지 않아요 → 필요한 파일에 `/// <reference types="..."/>`.
 
 ## 5. 배포 · 환경 (2026-11-10 기준)
 
 - GitHub `djmonnar/inhye`, 브랜치 **`ccr-3f5271b3-xj7bqa`** (유일한 브랜치 = 기본/프로덕션). 푸시하면 Vercel이 자동 배포.
-- Vercel 프로젝트 `inhye` → **https://inhye.vercel.app**
+- Vercel 프로젝트 `inhye` → **https://inhye.vercel.app** · 서버 기능은 **서울(`icn1`)**에서(`vercel.json` `regions`, 2026-12-06 — DB·빅솔론이 한국이라. 옮기지 않기)
 - **Supabase (2026-11-10 새 프로젝트로 옮김)**: supabase.com에서 직접 만든 프로젝트 `popohouse`(ref `ifuuiubraqbxwliyzowq`, 서울, 사용자 개인 조직 Free). Vercel 환경변수는 **직접 입력**: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`(Secret), `POSTGRES_URL_NON_POOLING`(Session pooler, `[YOUR-PASSWORD]` 그대로), `SUPABASE_DB_PASSWORD`(Secret, 새 DB 비밀번호).
   - 예전 Vercel 연동 프로젝트 `supabase-erin-mountain`(ref `umbhdjklakksjthzyiqz`, Vercel Marketplace 조직)은 `postgres` 로그인이 PAM 28000으로 막혀 **일시정지**·연결 해제. 지우지 말 것(90일 보관). 상품은 엑셀 전체 백업으로 옮김, 사진은 없었음.
   - 같은 개인 조직의 `djmonnar's Project`는 **다른 앱(센터노트) 전용** — 포포하우스 표를 넣지 않기(로그인·`on_auth_user_created`·`is_admin` 이름이 겹쳐요).

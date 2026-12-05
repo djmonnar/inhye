@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { EmptyState, Loading, NewBadge, PageHeader, ProductThumb, StockBadge } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { AUTO_TAG, isNewProduct, isWebBarcode, margin, NEW_DAYS, needsKioskSync, searchText, stockLevel, won } from "@/lib/format";
 import { useCategories, useProducts, useSupplierMap } from "@/lib/queries";
 import type { Product } from "@/lib/types";
@@ -216,8 +217,9 @@ function ProductsList() {
       ) : view === "list" ? (
         <ul className="mt-2 space-y-2">
           {filtered.map((p) => (
-            <li key={p.id}>
-              <Link href={`/products/${p.id}`} className="card flex items-center gap-3 p-2.5 pr-3 transition active:scale-[0.99]">
+            // 화면 밖 줄은 그리기를 미뤄요 (상품이 수백 개라 목록이 바로 뜨게)
+            <li key={p.id} className="[contain-intrinsic-size:auto_5.5rem] [content-visibility:auto]">
+              <Link href={productHref(p.id)} className="card flex items-center gap-3 p-2.5 pr-3 transition active:scale-[0.99]">
                 <ProductThumb product={p} />
                 <div className="min-w-0 flex-1">
                   <p className={`truncate font-semibold ${p.is_active ? "" : "text-ink-faint line-through"}`}>{p.name}</p>
@@ -246,8 +248,8 @@ function ProductsList() {
       ) : (
         <ul className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {filtered.map((p) => (
-            <li key={p.id}>
-              <Link href={`/products/${p.id}`} className="card relative block overflow-hidden transition active:scale-[0.98]">
+            <li key={p.id} className="[contain-intrinsic-size:auto_15rem] [content-visibility:auto]">
+              <Link href={productHref(p.id)} className="card relative block overflow-hidden transition active:scale-[0.98]">
                 <ProductThumb product={p} className="aspect-square w-full" frame="border-b-2" />
                 <NewBadge product={p} className="absolute left-2 top-2 shadow" />
                 <div className="p-2.5">

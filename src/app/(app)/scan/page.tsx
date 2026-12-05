@@ -10,6 +10,7 @@ import { useToast } from "@/components/providers";
 import { KIND_LABEL } from "@/components/SupplierSheet";
 import { Loading, PageHeader, ProductThumb, Segmented, StockBadge } from "@/components/ui";
 import { toInput } from "@/components/ProductForm";
+import { productEditHref, productHref } from "@/lib/links";
 import { ensureUrl, isWebBarcode, needsKioskSync, num, searchText, shortDate, WEB_BARCODE_MSG, won } from "@/lib/format";
 import { useBarcodeIssues, useProducts, useRefresh, useSupplierMap } from "@/lib/queries";
 import { store } from "@/lib/store";
@@ -352,7 +353,7 @@ function ScanInner() {
         {result &&
           (live ? (
             <section className="card animate-pop-in p-3">
-              <Link href={`/products/${live.id}`} className="flex items-center gap-3">
+              <Link href={productHref(live.id)} className="flex items-center gap-3">
                 <ProductThumb product={live} className="h-20 w-20" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-cute text-lg">{live.name}</p>
@@ -384,11 +385,11 @@ function ScanInner() {
                     <ShoppingBasket size={16} /> 다시 주문
                   </a>
                 ) : (
-                  <Link href={`/products/${live.id}`} className="btn-primary btn-sm">
+                  <Link href={productHref(live.id)} className="btn-primary btn-sm">
                     상세 보기
                   </Link>
                 )}
-                <Link href={`/products/${live.id}/edit`} className="btn-soft btn-sm">
+                <Link href={productEditHref(live.id)} className="btn-soft btn-sm">
                   <Pencil size={16} /> 수정
                 </Link>
               </div>

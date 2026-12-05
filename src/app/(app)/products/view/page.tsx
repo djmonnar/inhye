@@ -16,8 +16,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { BarcodeSvg } from "@/components/BarcodeSvg";
 import { KioskPush } from "@/components/KioskPush";
 import { PromoSheet } from "@/components/PromoSheet";
@@ -36,6 +36,7 @@ import {
   StockBadge,
 } from "@/components/ui";
 import { toInput } from "@/components/ProductForm";
+import { productEditHref, supplierHref } from "@/lib/links";
 import { ensureUrl, isWebBarcode, margin, needsKioskSync, nextStoreBarcode, num, relTime, shortDate, won } from "@/lib/format";
 import { useMoves, useProduct, useProducts, useRefresh, useSupplierMap } from "@/lib/queries";
 import { store } from "@/lib/store";
@@ -43,8 +44,8 @@ import type { MoveKind } from "@/lib/types";
 
 const MOVE_LABEL: Record<MoveKind, string> = { in: "입고", out: "출고", adjust: "재고 맞춤", sale: "판매" };
 
-export default function ProductDetailPage() {
-  const { id } = useParams<{ id: string }>();
+function ProductDetail() {
+  const id = useSearchParams().get("id") ?? "";
   const router = useRouter();
   const toast = useToast();
   const refresh = useRefresh();
@@ -119,7 +120,7 @@ export default function ProductDetailPage() {
         title={product.name}
         sub={product.category}
         right={
-          <Link href={`/products/${product.id}/edit`} className="btn-soft btn-sm" aria-label="수정">
+          <Link href={productEditHref(product.id)} className="btn-soft btn-sm" aria-label="수정">
             <Pencil size={16} /> 수정
           </Link>
         }
@@ -241,7 +242,7 @@ export default function ProductDetailPage() {
         <section className="card p-4">
           <p className="mb-3 font-cute text-lg">🛒 주 거래처</p>
           {supplier ? (
-            <Link href={`/suppliers/${supplier.id}`} className="flex items-center gap-2 rounded-2xl bg-cream p-3">
+            <Link href={supplierHref(supplier.id)} className="flex items-center gap-2 rounded-2xl bg-cream p-3">
               <span className={`badge ${KIND_STYLE[supplier.kind]}`}>{KIND_LABEL[supplier.kind]}</span>
               <span className="font-cute text-lg">{supplier.name}</span>
               {supplier.order_note && <span className="ml-auto truncate text-xs text-ink-soft">{supplier.order_note}</span>}
@@ -249,7 +250,7 @@ export default function ProductDetailPage() {
           ) : (
             <p className="rounded-2xl bg-cream p-3 text-sm text-ink-soft">
               구매처가 아직 없어요.{" "}
-              <Link href={`/products/${product.id}/edit`} className="font-semibold text-berry-600 underline">
+              <Link href={productEditHref(product.id)} className="font-semibold text-berry-600 underline">
                 추가하기
               </Link>
             </p>
@@ -390,5 +391,13 @@ export default function ProductDetailPage() {
         }}
       />
     </div>
+  );
+}
+
+export default function ProductDetailPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ProductDetail />
+    </Suspense>
   );
 }

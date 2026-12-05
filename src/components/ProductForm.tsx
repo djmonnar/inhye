@@ -4,6 +4,7 @@ import { Camera, ImagePlus, Link2, Plus, ScanBarcode, Sparkles, Star, Trash2 } f
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { productHref } from "@/lib/links";
 import { compressImage } from "@/lib/image";
 import {
   ensureUrl,
@@ -257,7 +258,7 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
         product ? "수정했어요!" : sent ? `등록 완료! 라벨 ${sent}장 노트북으로 보냈어요` : "새 상품을 등록했어요!",
         "wow",
       );
-      router.replace(`/products/${saved.id}`);
+      router.replace(productHref(saved.id));
     } catch (e) {
       if (uploaded) await store().removeImage(uploaded).catch(() => {});
       setError(e instanceof Error ? e.message : "저장하지 못했어요.");
@@ -425,7 +426,7 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
               ) : duplicate ? (
                 <span className="text-danger">
                   이미 등록된 바코드예요 →{" "}
-                  <Link href={`/products/${duplicate.id}`} className="underline">
+                  <Link href={productHref(duplicate.id)} className="underline">
                     {duplicate.name}
                   </Link>
                 </span>

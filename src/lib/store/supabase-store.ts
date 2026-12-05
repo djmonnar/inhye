@@ -86,12 +86,14 @@ export function createSupabaseStore(): DataStore {
   const sb = supabase();
 
   async function profileFor(userId: string, email: string | undefined): Promise<AppUser> {
-    const { data } = await sb
+    const { data, error } = await sb
       .from("profiles")
       .select("id, username, display_name, role")
       .eq("id", userId)
       .maybeSingle();
     if (data) return data as AppUser;
+    // 인터넷이 끊겨 못 읽은 것(code 없음)을 ‘승인 대기’로 잘못 보여 주지 않게 — 확인 못 함으로 알려요
+    if (error && !error.code) throw new StoreError("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.");
     const username = (email ?? "").split("@")[0];
     return { id: userId, username, display_name: username, role: "pending" };
   }
@@ -100,9 +102,13 @@ export function createSupabaseStore(): DataStore {
     mode: "supabase",
 
     async getUser() {
-      const { data } = await sb.auth.getSession();
+      const { data, error } = await sb.auth.getSession();
       const user = data.session?.user;
-      return user ? profileFor(user.id, user.email) : null;
+      if (user) return profileFor(user.id, user.email);
+      // 로그인은 돼 있는데 인터넷이 안 돼서 새 열쇠를 못 받은 것 ≠ 로그아웃 (던지면 화면이 기억해 둔 사용자로 계속 가요)
+      if (error && (error.name === "AuthRetryableFetchError" || /fetch|network/i.test(error.message ?? "")))
+        throw new StoreError("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.");
+      return null;
     },
 
     async signIn(id, password, remember) {

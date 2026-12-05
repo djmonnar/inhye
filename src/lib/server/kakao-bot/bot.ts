@@ -1,6 +1,7 @@
 import { actDay, normTime, timeLabel, unpaid } from "../../day";
 import { margin, num, parseKoreanWon, relTime, won } from "../../format";
 import { j } from "../../josa";
+import { productHref } from "../../links";
 import {
   FLOWER,
   FLOWER_LABEL,
@@ -813,7 +814,7 @@ class Bot {
     const buttons: Button[] = [];
     if (orderUrl) buttons.push(link("다시 주문하기", orderUrl.startsWith("http") ? orderUrl : `https://${orderUrl}`));
     buttons.push(say("가격 기록", `가격 기록 ${p.name}`));
-    buttons.push(link("앱에서 보기", this.app(`/products/${p.id}`)));
+    buttons.push(link("앱에서 보기", this.app(productHref(p.id))));
     return reply(
       [card(p.name, desc, buttons)],
       quick(p.supplier_id && ["주 거래처 상품", `거래처 상품 ${supName(p.supplier_id)}`], "발주 목록", "상품 찾기", "메뉴"),

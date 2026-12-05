@@ -3,10 +3,12 @@
 import { RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Suspense, useMemo, useState } from "react";
 import { DayNav } from "@/components/DayNav";
 import { useAuth, useToast } from "@/components/providers";
 import { Loading, PageHeader } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { kstHour, kstTime, kstToday } from "@/lib/day";
 import { num, relTime, won } from "@/lib/format";
 import { useProducts, useRefresh } from "@/lib/queries";
@@ -77,40 +79,30 @@ function Receipts() {
   const [today] = useState(kstToday);
   const initial = params.get("day");
   const [day, setDay] = useState(() => (initial && /^\d{4}-\d{2}-\d{2}$/.test(initial) && initial <= today ? initial : today));
-  const [data, setData] = useState<PosReceiptsDay | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  // 지난 결과를 먼저 보여 주고 뒤에서 새로 받아요 (같은 날짜는 서버도 1분 동안 같은 결과)
+  const q = useQuery({
+    queryKey: ["pos-receipts", day],
+    queryFn: async () => {
+      const r = await store().posReceipts(day);
+      if (r.linked) {
+        await refresh("products");
+        toast(`이름이 같은 상품 ${r.linked}개에 빅솔론 코드를 붙였어요`, "wow");
+      }
+      return r;
+    },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const error = q.error ? (q.error instanceof Error ? q.error.message : "빅솔론에서 받아오지 못했어요.") : "";
+  const data: PosReceiptsDay | null = q.error ? null : (q.data ?? null);
+  const loading = q.isFetching;
+  const load = () => void q.refetch();
 
   const byCode = useMemo(
     () => new Map(products.filter((p) => p.kiosk_code).map((p) => [p.kiosk_code as string, p])),
     [products],
   );
-
-  const load = useCallback(
-    async (d: string) => {
-      setLoading(true);
-      setError("");
-      try {
-        const r = await store().posReceipts(d);
-        setData(r);
-        if (r.linked) {
-          await refresh("products");
-          toast(`이름이 같은 상품 ${r.linked}개에 빅솔론 코드를 붙였어요`, "wow");
-        }
-      } catch (e) {
-        setData(null);
-        setError(e instanceof Error ? e.message : "빅솔론에서 받아오지 못했어요.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [refresh, toast],
-  );
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 날짜를 바꾸면 그날 영수증을 받아와요
-    void load(day);
-  }, [day, load]);
 
   const stats = useMemo(() => {
     const receipts = [...(data?.receipts ?? [])].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
@@ -159,7 +151,7 @@ function Receipts() {
         title="영수증별 매출"
         sub="빅솔론에서 바로 · 보기만 해요"
         right={
-          <button type="button" className="btn-ghost btn-sm" onClick={() => void load(day)} disabled={loading} aria-label="새로고침">
+          <button type="button" className="btn-ghost btn-sm" onClick={load} disabled={loading} aria-label="새로고침">
             <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
           </button>
         }
@@ -248,7 +240,7 @@ function Receipts() {
                             return (
                               <div key={i} className="flex items-baseline justify-between gap-2">
                                 {p ? (
-                                  <Link href={`/products/${p.id}`} className="min-w-0 truncate text-berry-600 underline">
+                                  <Link href={productHref(p.id)} className="min-w-0 truncate text-berry-600 underline">
                                     {p.name}
                                   </Link>
                                 ) : (

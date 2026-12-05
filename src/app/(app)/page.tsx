@@ -20,6 +20,7 @@ import { Mascot } from "@/components/Mascot";
 import { useAuth } from "@/components/providers";
 import { OrderChat } from "@/components/OrderChat";
 import { Loading, NewBadge, ProductThumb, Sheet } from "@/components/ui";
+import { productHref } from "@/lib/links";
 import { SHOP_NAME } from "@/lib/config";
 import { needsKioskSync, num, relTime, stockLevel, won } from "@/lib/format";
 import { actDay, kstToday } from "@/lib/day";
@@ -100,8 +101,6 @@ export default function HomePage() {
   const recent = (products ?? []).slice(0, 10);
   const names = useMemo(() => new Map((products ?? []).map((p) => [p.id, p.name])), [products]);
 
-  if (isLoading) return <Loading />;
-
   const maxCat = Math.max(1, ...stats.cats.map(([, c]) => c));
 
   return (
@@ -134,6 +133,11 @@ export default function HomePage() {
         ))}
       </section>
 
+      {/* 인사·빠른 실행은 데이터 없이도 바로 — 숫자·알림만 상품을 다 받은 뒤에 */}
+      {isLoading ? (
+        <Loading />
+      ) : (
+        <>
       {/* 매장 CCTV 작은 화면 (관리자, 노트북 연결한 뒤) — 누르면 크게 보기 */}
       {user?.role === "admin" && cctv?.ready && cctv.paired && <CctvPreview st={cctv} />}
 
@@ -270,7 +274,7 @@ export default function HomePage() {
           </div>
           <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1">
             {recent.map((p) => (
-              <Link key={p.id} href={`/products/${p.id}`} className="card relative w-28 shrink-0 overflow-hidden">
+              <Link key={p.id} href={productHref(p.id)} className="card relative w-28 shrink-0 overflow-hidden">
                 <ProductThumb product={p} className="aspect-square w-full" frame="border-b-2" />
                 <NewBadge product={p} className="absolute left-1.5 top-1.5 shadow" />
                 <div className="p-2">
@@ -315,6 +319,9 @@ export default function HomePage() {
             <p className="text-sm text-ink-soft">빅솔론 엑셀이 있다면 ‘더보기 → 엑셀’에서 한 번에 가져올 수 있어요</p>
           </div>
         </Link>
+      )}
+
+        </>
       )}
 
       {/* 주문 비서: 떠 있는 버튼 → 시트에서 바로 등록·수정 (하단 메뉴 위, 오른쪽) */}

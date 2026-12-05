@@ -7,6 +7,7 @@ import { OrderTabs } from "@/components/OrderTabs";
 import { useToast } from "@/components/providers";
 import { StockSheet } from "@/components/StockSheet";
 import { EmptyState, Loading, PageHeader, ProductThumb } from "@/components/ui";
+import { productHref, supplierHref } from "@/lib/links";
 import { ensureUrl, num, stockLevel, won } from "@/lib/format";
 import { useProducts, useSupplierMap } from "@/lib/queries";
 import type { Product, Supplier } from "@/lib/types";
@@ -88,7 +89,7 @@ export default function ReorderPage() {
                 <div className="flex items-center gap-2 border-b-2 border-line bg-berry-50 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     {g.supplier ? (
-                      <Link href={`/suppliers/${g.supplier.id}`} className="font-cute text-lg">
+                      <Link href={supplierHref(g.supplier.id)} className="font-cute text-lg">
                         {g.supplier.name}
                       </Link>
                     ) : (
@@ -115,7 +116,7 @@ export default function ReorderPage() {
                         onChange={(e) => setSkip((s) => ({ ...s, [p.id]: !e.target.checked }))}
                         aria-label={`${p.name} 주문에 포함`}
                       />
-                      <Link href={`/products/${p.id}`}>
+                      <Link href={productHref(p.id)}>
                         <ProductThumb product={p} className="h-12 w-12" frame="rounded-xl border-2" />
                       </Link>
                       <div className="min-w-0 flex-1">

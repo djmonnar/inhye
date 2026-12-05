@@ -3,6 +3,7 @@
 import { ChevronDown, Plus, ShoppingBasket, Star, Tag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { supplierHref } from "@/lib/links";
 import { ensureUrl, relTime, shortDate, won } from "@/lib/format";
 import { j } from "@/lib/josa";
 import { usePriceLogs, useRefresh, useSources, useSuppliers } from "@/lib/queries";
@@ -88,7 +89,7 @@ export function SourcePrices({ product }: { product: Product }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className={`badge ${KIND_STYLE[sup.kind]}`}>{KIND_LABEL[sup.kind]}</span>
-                      <Link href={`/suppliers/${sup.id}`} className="truncate font-semibold">
+                      <Link href={supplierHref(sup.id)} className="truncate font-semibold">
                         {sup.name}
                       </Link>
                       {isMain && <span className="badge bg-butter-100 text-butter-700">주 거래처</span>}

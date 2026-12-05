@@ -56,6 +56,7 @@ import type { UnitPriceMode } from "../excel";
 export interface DataStore {
   mode: "supabase" | "demo";
 
+  /** 로그인한 사용자 (로그인 안 됨 = null). 인터넷이 안 돼서 확인하지 못했으면 던져요 — null(로그아웃)과 달라요 */
   getUser(): Promise<AppUser | null>;
   signIn(id: string, password: string, remember: boolean): Promise<AppUser>;
   signOut(): Promise<void>;
