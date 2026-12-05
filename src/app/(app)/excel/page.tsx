@@ -2,9 +2,10 @@
 
 import { Download, FileSpreadsheet, FileUp, ImageDown, Printer, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
-import { ConfirmSheet, PageHeader, Segmented, Toggle } from "@/components/ui";
+import { ConfirmSheet, Loading, PageHeader, Segmented, Toggle } from "@/components/ui";
 import {
   buildBackupWorkbook,
   buildKioskWorkbook,
@@ -27,6 +28,14 @@ import { emptySupplier } from "@/components/SupplierSheet";
 type Scope = "dirty" | "all" | "active";
 
 export default function ExcelPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ExcelInner />
+    </Suspense>
+  );
+}
+
+function ExcelInner() {
   const toast = useToast();
   const refresh = useRefresh();
   const { data: products = [] } = useProducts();
@@ -39,6 +48,8 @@ export default function ExcelPage() {
   const printers = printerRun?.ok ? decodePrinters(printerRun.error) : null;
   const printerCare = Boolean(printers?.some((p) => needsCare(p.status)));
   const isAdmin = user?.role === "admin";
+  // 상품 화면 ‘빅솔론에 올리기’에서 넘어온 상품 (?up=상품) — 올리기 카드에서 그 상품만 골라 둬요
+  const upId = useSearchParams().get("up");
 
   const [scope, setScope] = useState<Scope>("dirty");
   const [unitPrice, setUnitPrice] = useState<UnitPriceMode>("cost");
@@ -58,6 +69,10 @@ export default function ExcelPage() {
   const [goodsBusy, setGoodsBusy] = useState(false);
 
   const dirty = useMemo(() => products.filter(needsKioskSync), [products]);
+  const upFocus = useMemo(() => {
+    const p = upId ? dirty.find((x) => x.id === upId) : null;
+    return p ? { id: p.id, name: p.name } : null;
+  }, [upId, dirty]);
   const targets = scope === "dirty" ? dirty : scope === "active" ? products.filter((p) => p.is_active) : products;
   const webCodes = targets.filter((p) => isWebBarcode(p.barcode)).length;
   const plan = useMemo(() => (sheet ? planImport(sheet, products, opts) : []), [sheet, products, opts]);
@@ -264,7 +279,7 @@ export default function ExcelPage() {
         </section>
 
         {/* 빅솔론에 바로 올리기 (관리자, 누를 때만) */}
-        {isAdmin && (IS_DEMO || pos?.goodsLogin) && <KioskUpload unitPrice={unitPrice} onUnitPrice={setUnitPrice} dirtyCount={dirty.length} />}
+        {isAdmin && (IS_DEMO || pos?.goodsLogin) && <KioskUpload unitPrice={unitPrice} onUnitPrice={setUnitPrice} dirtyCount={dirty.length} focus={upFocus} />}
 
         {/* 내보내기 */}
         <section className="card space-y-4 p-4">

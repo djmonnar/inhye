@@ -1,7 +1,7 @@
 "use client";
 
 import { CloudUpload, ImageUp, ListChecks } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/providers";
 import { ConfirmSheet, Segmented } from "@/components/ui";
 import type { UnitPriceMode } from "@/lib/excel";
@@ -22,15 +22,18 @@ const sendable = (r: KioskUploadRow) => r.status === "create" || r.status === "m
 /**
  * 빅솔론에 바로 올리기 (관리자) — 앱에서 고친 상품(반영 필요)을 엑셀 없이 빅솔론에 올려요.
  * ‘미리 확인’(빅솔론에 저장 안 함) → 바뀌는 값을 보고 → ‘올리기’. 처음엔 1개만 올려서 확인해요.
+ * focus = 상품 화면에서 ‘빅솔론에 올리기’로 넘어온 상품 — 그 상품만 골라 둬요(하나씩 올리기).
  */
 export function KioskUpload({
   unitPrice,
   onUnitPrice,
   dirtyCount,
+  focus,
 }: {
   unitPrice: UnitPriceMode;
   onUnitPrice: (v: UnitPriceMode) => void;
   dirtyCount: number;
+  focus?: { id: string; name: string } | null;
 }) {
   const toast = useToast();
   const refresh = useRefresh();
@@ -42,7 +45,14 @@ export function KioskUpload({
   const [confirm, setConfirm] = useState<"apply" | "photos" | null>(null);
   const [result, setResult] = useState<KioskUploadResult | null>(null);
 
-  const rows = preview?.rows ?? [];
+  const box = useRef<HTMLElement>(null);
+  const focusId = focus?.id ?? null;
+  useEffect(() => {
+    if (focusId) box.current?.scrollIntoView({ block: "start" });
+  }, [focusId]);
+
+  // 넘어온 상품은 목록 맨 위에
+  const rows = [...(preview?.rows ?? [])].sort((a, b) => Number(b.id === focusId) - Number(a.id === focusId));
   const can = rows.filter(sendable);
   const same = rows.filter((r) => r.status === "same");
   const errors = rows.filter((r) => r.status === "error");
@@ -62,7 +72,7 @@ export function KioskUpload({
       const p = await store().kioskUploadCheck(unitPrice);
       setPreview(p);
       const ok = p.rows.filter(sendable).map((r) => r.id);
-      setPicked(p.firstTime ? ok.slice(0, 1) : ok.slice(0, p.max));
+      setPicked(focusId && ok.includes(focusId) ? [focusId] : p.firstTime ? ok.slice(0, 1) : ok.slice(0, p.max));
       if (!p.rows.length) toast("빅솔론에 올릴 상품이 없어요", "sleep");
     } catch (e) {
       setPreview(null);
@@ -127,7 +137,7 @@ export function KioskUpload({
   }
 
   return (
-    <section className="card space-y-3 p-4">
+    <section ref={box} className="card scroll-mt-20 space-y-3 p-4">
       <div className="flex items-start gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-soda-100 text-soda-700">
           <CloudUpload size={22} />
@@ -152,6 +162,12 @@ export function KioskUpload({
           ]}
         />
       </div>
+
+      {focus && !preview && (
+        <p className="rounded-2xl bg-soda-100 p-3 text-sm text-soda-700" role="status">
+          <b>‘{focus.name}’</b>만 올리려면 ‘미리 확인’을 눌러 주세요. 이 상품만 골라 둘게요.
+        </p>
+      )}
 
       <button type="button" className="btn-soft w-full" disabled={busy !== null || dirtyCount === 0} onClick={check}>
         <ListChecks size={18} />

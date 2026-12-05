@@ -269,14 +269,20 @@ export function ProductForm({ product, initial }: { product?: Product; initial?:
       <div className="space-y-4">
         {!product && (
           <div className="rounded-2xl bg-soda-100 px-4 py-3 text-sm text-soda-700">
-            <p className="font-semibold">💡 판매할 상품은 빅솔론에 먼저 등록해 주세요</p>
+            <p className="font-semibold">💡 저장한 뒤 빅솔론에 올려야 키오스크에서 팔려요</p>
             <p className="mt-0.5 text-xs">
-              키오스크·히엘페이 리더기는 빅솔론 상품만 알아요. 빅솔론에서 한 번이라도 팔리면 앱에 자동으로 들어와요(이름·분류·판매가).
-              구매처·원가·바코드는 그 상품을 열어서 채우면 돼요. 여기서는 빅솔론에 안 올릴 상품만 등록해요.
+              키오스크·히엘페이 리더기는 빅솔론 상품만 알아요. 여기서 등록하면 ‘빅솔론 반영 필요’로 남고, 상품 화면의 ‘빅솔론 반영 필요 · 올리기 ›’나
+              엑셀 화면에서 하나씩(또는 여러 개 한꺼번에) 올릴 수 있어요. 분류는 빅솔론에 있는 이름으로 골라 주세요. 빅솔론에 먼저 등록한
+              상품은 앱에 자동으로 들어와요.
             </p>
-            <Link href="/products?status=auto" className="mt-1 inline-block text-xs font-semibold underline">
-              빅솔론에서 온 상품 보기
-            </Link>
+            <div className="mt-1 flex flex-wrap gap-x-3 text-xs font-semibold">
+              <Link href="/excel" className="underline">
+                엑셀 · 빅솔론 화면
+              </Link>
+              <Link href="/products?status=auto" className="underline">
+                빅솔론에서 온 상품 보기
+              </Link>
+            </div>
           </div>
         )}
         {error && (
