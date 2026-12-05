@@ -1,8 +1,10 @@
-export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-export const SUPABASE_KEY =
+// Vercel에 붙여 넣은 값 끝에 줄바꿈이 붙어 있을 수 있어요 (브라우저는 넘어가지만 노트북 PowerShell은 주소를 못 읽어요)
+export const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+export const SUPABASE_KEY = (
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-  "";
+  ""
+).trim();
 
 /** Without Supabase settings the app runs in a device-local demo mode. */
 export const IS_DEMO = !SUPABASE_URL || !SUPABASE_KEY;

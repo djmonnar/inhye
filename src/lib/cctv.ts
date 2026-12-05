@@ -8,7 +8,7 @@
 export const CCTV_AGENT_PATH = "/cctv-agent";
 
 export function cctvCode(p: { app: string; url: string; key: string; token: string }): string {
-  return btoa(JSON.stringify({ a: p.app, u: p.url, k: p.key, t: p.token }));
+  return btoa(JSON.stringify({ a: p.app.trim(), u: p.url.trim(), k: p.key.trim(), t: p.token.trim() }));
 }
 
 /**

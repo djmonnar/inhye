@@ -20,6 +20,7 @@
   $Agent = Join-Path $Dir 'popo-cctv.ps1'
   $Lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'PopoHouse CCTV.lnk'
   $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $Conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
 
   function Say([string]$t, [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
   function Yes([string]$a) { return ($a -match '^\s*(y|yes|ㅛ|예|네|응)\s*$') }
@@ -41,6 +42,7 @@
     return ('rtsp://' + [Uri]::EscapeDataString($user) + ':' + [Uri]::EscapeDataString($pass) + '@' + $ip + ':554/' + $stream)
   }
   function Explain([string]$t) {
+    $t = Hide-Secret $t
     if ($t -match '401|Unauthorized') { return '카메라 계정 아이디나 비밀번호가 맞지 않아요. Tapo 앱 -> 카메라 -> 설정(톱니) -> 고급 설정 -> 카메라 계정에서 확인해 주세요.' }
     if ($t -match '404|Not Found') { return '카메라 영상 주소가 맞지 않아요. Tapo 카메라가 맞는지 확인해 주세요.' }
     if ($t -match '453|503|Not Enough Bandwidth|Service Unavailable') { return '카메라를 동시에 보는 곳이 너무 많아요. Tapo 앱 화면을 닫고 다시 해 주세요.' }
@@ -54,28 +56,51 @@
     $err = Join-Path $Dir 'test-err.txt'
     Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue
     $argLine = '-hide_banner -loglevel error -nostdin -rtsp_transport tcp -timeout 8000000 -i "' + $url + '" -an -frames:v 1 -q:v 5 -y "' + $out + '"'
-    $p = Start-Process -FilePath $Ffmpeg -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardError $err
-    if (-not $p.WaitForExit(25000)) {
-      try { $p.Kill() } catch {}
-      return @{ ok = $false; why = '카메라가 25초 동안 답이 없어요. 카메라 IP를 확인해 주세요.' }
+    $res = $null
+    try {
+      $p = Start-Process -FilePath $Ffmpeg -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardError $err
+      # 5.1은 이 경우 프로세스 손잡이를 놓아 버려요 -> 붙잡아 둬야 WaitForExit·Kill이 엉뚱한 프로그램을 보지 않아요
+      try { [void]$p.Handle } catch {}
+      if (-not $p.WaitForExit(25000)) {
+        try { $p.Kill(); [void]$p.WaitForExit(3000) } catch {}
+        $res = @{ ok = $false; why = '카메라가 25초 동안 답이 없어요. 카메라 IP를 확인해 주세요.' }
+      }
+    } catch {
+      $res = @{ ok = $false; why = ('노트북에서 영상 도구(ffmpeg)를 켜지 못했어요. 백신 프로그램이 막았는지 확인해 주세요. (' + (Hide-Secret $_.Exception.Message) + ')') }
     }
-    Start-Sleep -Milliseconds 200
-    if ((Test-Path -LiteralPath $out) -and (Get-Item -LiteralPath $out).Length -gt 1000) {
-      $size = (Get-Item -LiteralPath $out).Length
-      Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue
-      return @{ ok = $true; size = $size }
+    if (-not $res) {
+      Start-Sleep -Milliseconds 200
+      if ((Test-Path -LiteralPath $out) -and (Get-Item -LiteralPath $out).Length -gt 1000) {
+        $res = @{ ok = $true; size = (Get-Item -LiteralPath $out).Length }
+      } else {
+        $text = ''
+        try { $text = [IO.File]::ReadAllText($err) } catch {}
+        $res = @{ ok = $false; why = (Explain $text) }
+      }
     }
-    $text = ''
-    try { $text = [IO.File]::ReadAllText($err) } catch {}
+    # 오류 글엔 카메라 주소(비밀번호 포함)가 들어 있을 수 있어서 남기지 않아요
     Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue
-    return @{ ok = $false; why = (Explain $text) }
+    return $res
+  }
+  # 같은 공유기 안 기기의 기기 주소(MAC) - 노트북 프로그램이 카메라 IP가 바뀌었을 때 이 카메라만 찾게 해요
+  function Get-Mac([string]$ip) {
+    try {
+      $n = Get-NetNeighbor -IPAddress $ip -ErrorAction SilentlyContinue | Where-Object { $_.LinkLayerAddress } | Select-Object -First 1
+      if ($n) {
+        $x = ([string]$n.LinkLayerAddress -replace '[^0-9A-Fa-f]', '').ToUpper()
+        if ($x.Length -eq 12 -and $x -ne '000000000000' -and $x -ne 'FFFFFFFFFFFF') { return $x }
+      }
+    } catch {}
+    return ''
+  }
+  function Agent-Pids {
+    try {
+      return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+          Where-Object { $_.CommandLine -like '*popo-cctv*' -and $_.ProcessId -ne $PID } | ForEach-Object { [int]$_.ProcessId })
+    } catch { return @() }
   }
   function Stop-Agent {
-    try {
-      Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like '*popo-cctv.ps1*' -and $_.ProcessId -ne $PID } |
-        ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch {} }
-    } catch {}
+    foreach ($id in @(Agent-Pids)) { try { Stop-Process -Id $id -Force } catch {} }
     try {
       Get-Process ffmpeg -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Dir) } |
         ForEach-Object { try { $_.Kill() } catch {} }
@@ -94,6 +119,16 @@
   Say ''
   Say '=== 포포하우스 매장 CCTV 연결 ===' Magenta
 
+  # 붙여 넣은 명령엔 연결 열쇠가 들어 있어요 -> PowerShell 기록 파일에 남지 않게 지워요
+  try {
+    $hp = (Get-PSReadLineOption).HistorySavePath
+    if ($hp -and (Test-Path -LiteralPath $hp)) {
+      $lines = [IO.File]::ReadAllLines($hp)
+      $keepLines = @($lines | Where-Object { $_ -notmatch 'popoCode' })
+      if ($keepLines.Count -ne $lines.Count) { [IO.File]::WriteAllLines($hp, [string[]]$keepLines) }
+    }
+  } catch {}
+
   # ---- 지우기 ----
   if ($Code -eq 'remove') {
     Stop-Agent
@@ -110,7 +145,11 @@
   try {
     $c = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(([string]$Code).Trim().Trim("'").Trim('"')))) | ConvertFrom-Json
   } catch {}
-  if (-not $c -or -not $c.a -or -not $c.u -or -not $c.k -or -not ([string]$c.t -match '^[0-9a-f]{64}$') -or -not ([string]$c.u).StartsWith('https://')) {
+  if ($c) {
+    # 주소 끝에 줄바꿈·빈칸이 붙어 와도 읽을 수 있게
+    $c = [pscustomobject]@{ a = ([string]$c.a).Trim().TrimEnd('/'); u = ([string]$c.u).Trim().TrimEnd('/'); k = ([string]$c.k).Trim(); t = ([string]$c.t).Trim() }
+  }
+  if (-not $c -or -not $c.a -or -not $c.u -or -not $c.k -or -not ($c.t -match '^[0-9a-f]{64}$') -or -not $c.u.StartsWith('https://') -or -not $c.a.StartsWith('https://')) {
     Say '연결 코드가 이상해요. 포포하우스 -> 더보기 -> 매장 CCTV에서 "연결 명령 만들기"를 다시 눌러 복사해 주세요.' Red
     return
   }
@@ -127,10 +166,9 @@
   }
   Say '  연결 코드 확인 완료' Green
 
-  # ---- 2. 폴더 · 예전 프로그램 멈추기 ----
+  # ---- 2. 폴더 (예전 프로그램은 저장 직전에 멈춰요 - 중간에 그만둬도 예전 연결은 그대로) ----
   New-Item -ItemType Directory -Force -Path $Dir | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $Dir 'frames') | Out-Null
-  Stop-Agent
 
   # ---- 3. ffmpeg ----
   if (-not (Test-Path -LiteralPath $Ffmpeg)) {
@@ -215,7 +253,9 @@
         $def = '매장'
         if ($no -gt 1) { $def = '카메라 ' + $no }
         $name = Ask '이 카메라 이름' $def
-        $cam = [pscustomobject]@{ no = $no; name = $name; ip = $ip; user = $user; pass = (Protect-Text $pass) }
+        $mac = ''
+        if ($t.ok) { $mac = Get-Mac $ip }
+        $cam = [pscustomobject]@{ no = $no; name = $name; ip = $ip; mac = $mac; user = $user; pass = (Protect-Text $pass) }
       }
     }
     if (-not $cam) { break }
@@ -226,33 +266,54 @@
     return
   }
 
-  # ---- 5. 저장 · 프로그램 받기 ----
-  $cfg = [pscustomobject]@{ v = 1; app = ([string]$c.a).TrimEnd('/'); url = ([string]$c.u).TrimEnd('/'); key = [string]$c.k; token = (Protect-Text ([string]$c.t)); cams = @($cams) }
-  [IO.File]::WriteAllText($CfgPath, ($cfg | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+  # ---- 5. 프로그램 받기 · 저장 ----
   try {
-    $agentText = Download-Text ($cfg.app + '/cctv-agent/popo-cctv.ps1')
+    $agentText = Download-Text ($c.a + '/cctv-agent/popo-cctv.ps1')
   } catch {
-    Say ('중계 프로그램을 받지 못했어요: ' + $_.Exception.Message) Red
+    Say ('중계 프로그램을 받지 못했어요. 인터넷 연결을 확인하고 같은 명령을 다시 붙여 넣어 주세요. (' + $_.Exception.Message + ')') Red
     return
   }
+  Stop-Agent
+  $cfg = [pscustomobject]@{ v = 1; app = $c.a; url = $c.u; key = $c.k; token = (Protect-Text $c.t); cams = @($cams) }
+  [IO.File]::WriteAllText($CfgPath, ($cfg | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
   [IO.File]::WriteAllText($Agent, $agentText, (New-Object Text.UTF8Encoding $true))
 
-  # ---- 6. 시작프로그램 등록 · 켜기 ----
-  $agentArgs = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $Agent + '"'
+  # ---- 6. 켜기 · 시작프로그램 등록 ----
+  # 윈도우 11에서 '터미널'이 기본 앱이면 -WindowStyle Hidden이 안 먹어서 까만 창이 남아요 (닫으면 꺼져요).
+  # 그래서 창 없는 콘솔(conhost --headless)로 먼저 켜 보고, 이 노트북에서 안 켜지면 예전 방식으로 켜요.
+  $psArgs = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $Agent + '"'
+  $ways = @()
+  if ((Test-Path -LiteralPath $Conhost) -and [Environment]::OSVersion.Version.Build -ge 17763) {
+    $ways += [pscustomobject]@{ exe = $Conhost; args = ('--headless "' + $PsExe + '" ' + $psArgs) }
+  }
+  $ways += [pscustomobject]@{ exe = $PsExe; args = $psArgs }
+  Say '중계 프로그램을 켜는 중이에요...'
+  $way = $null
+  foreach ($w in $ways) {
+    Stop-Agent
+    try { Start-Process -FilePath $w.exe -ArgumentList $w.args -WindowStyle Hidden } catch { continue }
+    Start-Sleep -Seconds 6
+    if (@(Agent-Pids).Count -gt 0) { $way = $w; break }
+  }
+  $lnkWay = $way
+  if (-not $lnkWay) { $lnkWay = $ways[$ways.Count - 1] }
   try {
     $sh = New-Object -ComObject WScript.Shell
     $l = $sh.CreateShortcut($Lnk)
-    $l.TargetPath = $PsExe
-    $l.Arguments = $agentArgs
+    $l.TargetPath = $lnkWay.exe
+    $l.Arguments = $lnkWay.args
     $l.WorkingDirectory = $Dir
     $l.WindowStyle = 7
     $l.Description = 'PopoHouse CCTV'
     $l.Save()
   } catch {
-    Say ('시작프로그램 등록이 안 됐어요 (노트북을 다시 켜면 직접 켜야 해요): ' + $_.Exception.Message) Yellow
+    Say ('시작프로그램 등록이 안 됐어요 (노트북을 다시 켜면 같은 명령을 다시 붙여 넣어 주세요): ' + $_.Exception.Message) Yellow
   }
-  Start-Process -FilePath $PsExe -ArgumentList $agentArgs -WindowStyle Hidden
-  Start-Sleep -Seconds 4
+  if (-not $way) {
+    Say ''
+    Say ('중계 프로그램이 켜지지 않았어요. 노트북을 다시 켜 보고, 그래도 안 되면 이 파일을 보여 주세요: ' + (Join-Path $Dir 'agent.log')) Red
+    return
+  }
 
   Say ''
   Say '연결됐어요! 포포하우스 -> 더보기 -> 매장 CCTV에서 보세요.' Green
