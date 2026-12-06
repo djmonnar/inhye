@@ -1,6 +1,7 @@
 "use client";
 
 import { BellRing, MoonStar, Share, SquarePlus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
 import { Loading, PageHeader, Toggle } from "@/components/ui";
@@ -10,9 +11,23 @@ import { relTime } from "@/lib/format";
 import { currentSubscription, deviceName, isIOS, pushSupport, resetPush, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push";
 import { useAlertStatus, useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
+import type { ClosingSent } from "@/lib/types";
 
 /** pg_cron은 10분마다 — 25분 넘게 확인이 없으면 멈춘 걸로 봐요 */
 const STALE_MS = 25 * 60_000;
+
+/** 카톡은 ‘카카오톡 연결’을 누른 그 카카오 계정의 나와의 채팅으로만 가요 — 다른 폰이면 안 보여요 */
+function KakaoHint() {
+  return (
+    <>
+      카톡에 안 보이면 다른 카카오 계정으로 연결돼 있는 거예요. 이 폰에서 받으려면{" "}
+      <Link href="/orders" className="font-semibold underline">
+        주문 화면
+      </Link>{" "}
+      → 카카오톡 알림 → ‘다시 연결’을 눌러 주세요.
+    </>
+  );
+}
 
 export default function AlertsPage() {
   const toast = useToast();
@@ -23,8 +38,10 @@ export default function AlertsPage() {
   const [support, setSupport] = useState<PushSupport | null>(null);
   const [subscribed, setSubscribed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  /** ‘지금 보내 보기’로 보낸 마감 요약 글 */
-  const [sample, setSample] = useState<string | null>(null);
+  /** ‘지금 보내 보기’ 결과 — 어디로 갔는지와 보낸 글 (토스트는 금방 사라져서 화면에 남겨요) */
+  const [sent, setSent] = useState<ClosingSent | null>(null);
+  /** 테스트 알림의 카톡 결과 — ok면 보냄, 아니면 못 보낸 까닭 */
+  const [kakaoTest, setKakaoTest] = useState<{ ok: boolean; note?: string } | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 기기 기능은 화면이 뜬 뒤에만 알 수 있어요
@@ -85,6 +102,7 @@ export default function AlertsPage() {
     setBusy(true);
     try {
       const r = await store().testPush();
+      setKakaoTest(r.kakao === undefined ? null : { ok: r.kakao, note: r.kakaoError });
       if (r.sent) toast(`테스트 알림을 ${r.sent}대에 보냈어요${r.kakao ? " (카톡도)" : ""}`, "wow");
       else if (r.kakao) toast("카톡으로 테스트 알림을 보냈어요", "wow");
       else toast("보낼 기기가 없어요. 먼저 ‘이 폰에서 알림 받기’를 눌러 주세요", "sad");
@@ -108,8 +126,8 @@ export default function AlertsPage() {
     setBusy(true);
     try {
       const r = await store().sendClosingNow();
-      setSample(r.text);
-      toast(r.via === "kakao" ? "카톡으로 보냈어요! 확인해 보세요" : (r.note ?? "이 폰 알림으로 보냈어요"), r.via === "kakao" ? "wow" : "wink");
+      setSent(r);
+      toast(r.via === "kakao" ? "카톡 ‘나와의 채팅’으로 보냈어요!" : "카톡 대신 이 폰 알림으로 보냈어요", r.via === "kakao" ? "wow" : "wink");
       await refresh("alerts");
     } catch (e) {
       toast(e instanceof Error ? e.message : "마감 요약을 보내지 못했어요", "sad");
@@ -212,6 +230,14 @@ export default function AlertsPage() {
               <li>마지막 알림: {st.lastAlertAt ? relTime(st.lastAlertAt) : "아직 없어요"}</li>
               {!st.bixolon && <li className="text-danger">빅솔론 매장키(BIXOLON_API_KEY)가 없어서 매출을 확인할 수 없어요.</li>}
               {st.lastError && <li className="text-danger">최근 오류: {st.lastError}</li>}
+              {kakaoTest &&
+                (kakaoTest.ok ? (
+                  <li className="text-matcha-700">
+                    ✓ 테스트 카톡을 ‘나와의 채팅’으로 보냈어요. <KakaoHint />
+                  </li>
+                ) : (
+                  <li className="text-danger">테스트 카톡은 못 보냈어요 — {kakaoTest.note ?? "카카오톡 연결을 확인해 주세요."}</li>
+                ))}
               {stale && st.bixolon && (
                 <li className="text-danger">
                   자동 확인이 아직 안 돌았어요. 켠 직후라면 10분만 기다려 주세요. 계속 그러면 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 한 번 더 눌러 주세요.
@@ -259,7 +285,21 @@ export default function AlertsPage() {
                 <button type="button" className="btn-soft w-full" disabled={busy || !st.bixolon} onClick={() => void closingNow()}>
                   지금 보내 보기
                 </button>
-                {sample && <p className="whitespace-pre-line rounded-2xl bg-cream p-3 text-sm">{sample}</p>}
+                {sent && (
+                  <div className="space-y-1.5 rounded-2xl bg-cream p-3 text-sm">
+                    {sent.via === "kakao" ? (
+                      <p className="font-semibold text-matcha-700">✓ 카톡 ‘나와의 채팅’으로 보냈어요</p>
+                    ) : (
+                      <p className="font-semibold text-butter-700">{sent.note ?? "카카오톡이 연결돼 있지 않아서 이 폰 알림으로 보냈어요"}</p>
+                    )}
+                    <p className="whitespace-pre-line">{sent.text}</p>
+                    {sent.via === "kakao" && (
+                      <p className="text-xs text-ink-soft">
+                        <KakaoHint />
+                      </p>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <p className="text-sm text-ink-soft">

@@ -428,6 +428,7 @@ async function deliverClosing(s: StateRow, msg: ClosingMessage, userId?: string)
       return { via: "kakao" };
     } catch (e) {
       why = e instanceof Error ? e.message : "카카오톡 연결을 확인해 주세요.";
+      console.warn("[kakao] 마감 요약을 카톡으로 못 보냈어요:", why);
     }
   }
   const push = await sendPush({ title: msg.title, body: msg.body, url: "/sales", tag: "closing" }, userId);

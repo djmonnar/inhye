@@ -194,7 +194,7 @@ export interface DataStore {
   savePushSubscription(subscription: PushSubscriptionJSON, device: string): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;
   /** 내 기기로 테스트 알림 */
-  testPush(): Promise<{ sent: number; failed: number; removed: number; kakao?: boolean }>;
+  testPush(): Promise<{ sent: number; failed: number; removed: number; kakao?: boolean; kakaoError?: string }>;
   /** 카카오 로그인 주소 (관리자) — 이 주소로 이동하면 연결돼요 */
   kakaoConnectUrl(): Promise<string>;
   /** 지금 알림을 한 번 보내 봐요 (관리자) */

@@ -726,7 +726,7 @@ export function createSupabaseStore(): DataStore {
     },
 
     async testPush() {
-      return api<{ sent: number; failed: number; removed: number; kakao?: boolean }>("/api/alerts/test", "POST", {});
+      return api<{ sent: number; failed: number; removed: number; kakao?: boolean; kakaoError?: string }>("/api/alerts/test", "POST", {});
     },
 
     async kakaoConnectUrl() {
