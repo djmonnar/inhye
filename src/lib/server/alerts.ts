@@ -22,7 +22,8 @@ import { daysUntil, earliestSyncDay, kstDay, lastSaleMoveAt, lastSyncedDay, stoc
  *   매출 알림이 꺼져 있어도 자동 차감이 켜져 있으면 확인은 돌아요 (알림만 안 보내요).
  *
  * 스키마 v22 (2026-12-06) — 하루 마감 요약(closing_on): 고른 시각이 되면 같은 확인이 받은 그날 영수증으로
- *   매출·많이 팔린 것·재고·다음 날 주문을 카톡 한 통으로 보내요(카톡이 없으면 폰 알림). 하루에 한 번만 시도해요.
+ *   매출·많이 팔린 것·재고·다음 날 주문을 카톡 한 통 + 폰 알림으로 보내요(카톡 ‘나에게 보내기’는 알림이 안 떠서 같이 — 카톡이 없으면 폰 알림만).
+ *   하루에 한 번만 시도해요.
  *   빅솔론은 지난주 같은 요일 하루치를 한 번 더 받을 뿐이에요. 다른 알림이 다 꺼져 있으면 그 시각에만 확인이 돌아요.
  */
 
@@ -238,8 +239,8 @@ export type PollResult =
       kakao?: boolean;
       /** 재고 자동 차감 — 이번에 반영했으면 바뀐 줄 수, 실패했으면 이유 */
       stock?: { applied: number; days: number; drops: number } | { error: string };
-      /** 하루 마감 요약 — 이번 확인에서 보냈으면 */
-      closing?: { sent: boolean; via?: "kakao" | "push"; error?: string };
+      /** 하루 마감 요약 — 이번 확인에서 보냈으면 (via = 글 전체가 간 곳, pushed = 폰 알림을 받은 기기 수) */
+      closing?: { sent: boolean; via?: "kakao" | "push"; pushed?: number; error?: string };
       error?: string;
     };
 
@@ -418,26 +419,39 @@ async function closingMessage(day: string, now: Date, known: Record<string, PosR
   });
 }
 
-/** 카톡 ‘나에게 보내기’로, 카톡이 없거나 안 되면 폰 알림으로. userId를 주면 폰 알림은 그 사람 기기만 (보내 보기) */
-async function deliverClosing(s: StateRow, msg: ClosingMessage, userId?: string): Promise<{ via: "kakao" | "push"; note?: string }> {
+/**
+ * 카톡 ‘나에게 보내기’ + 폰 알림을 같이. userId를 주면 폰 알림은 그 사람 기기만 (보내 보기).
+ * 카톡 ‘나에게 보내기’는 메모용이라 **알림이 안 떠요**(조용히 ‘나와의 채팅’에 쌓여요 — 2026-12-07 첫 자정 요약: 카톡은 갔는데
+ * 사장님은 “안 왔어”) → 카톡으로 보냈어도 폰 알림을 같이 울려요. 카톡이 없거나 안 되면 폰 알림만. 둘 다 못 보냈을 때만 던져요.
+ * via = 글 전체가 간 곳(카톡이 됐으면 kakao), pushed = 폰 알림을 받은 기기 수.
+ * 누르면 그날 매출 화면이 열려요 (자정에 보내면 ‘오늘’은 이미 다음 날이라 날짜를 붙여요).
+ */
+async function deliverClosing(s: StateRow, msg: ClosingMessage, day: string, userId?: string): Promise<{ via: "kakao" | "push"; pushed: number; note?: string }> {
+  const path = `/sales?day=${day}`;
+  const alert = { title: msg.title, body: msg.body, url: path, tag: "closing" };
   /** 카톡으로 못 보낸 까닭 (연결돼 있는데 실패했을 때만) */
   let why: string | undefined;
   if (kakaoConfigured() && (await loadTokens().catch(() => null))) {
     try {
-      await sendMemo(msg.text, `${s.app_url ?? appUrl()}/sales`, "매출 보기");
-      return { via: "kakao" };
+      await sendMemo(msg.text, `${s.app_url ?? appUrl()}${path}`, "매출 보기");
+      // 카톡은 이미 갔으니 폰 알림이 안 돼도 보낸 거예요
+      const push = await sendPush(alert, userId).catch((e) => {
+        console.warn("[push] 마감 요약 폰 알림을 못 보냈어요:", e instanceof Error ? e.message : e);
+        return null;
+      });
+      return { via: "kakao", pushed: push?.sent ?? 0 };
     } catch (e) {
       why = e instanceof Error ? e.message : "카카오톡 연결을 확인해 주세요.";
       console.warn("[kakao] 마감 요약을 카톡으로 못 보냈어요:", why);
     }
   }
-  const push = await sendPush({ title: msg.title, body: msg.body, url: "/sales", tag: "closing" }, userId);
+  const push = await sendPush(alert, userId);
   if (!push.sent) {
     throw new Error(
       why ? `카톡으로 못 보냈고 알림 받는 폰도 없어요 — ${why}` : "카카오톡이 연결돼 있지 않고 알림 받는 폰도 없어요. 주문 화면에서 카카오톡을 연결해 주세요.",
     );
   }
-  return { via: "push", note: why ? `카톡으로 못 보내서 폰 알림으로 보냈어요 — ${why}` : undefined };
+  return { via: "push", pushed: push.sent, note: why ? `카톡으로 못 보내서 폰 알림으로 보냈어요 — ${why}` : undefined };
 }
 
 /**
@@ -455,9 +469,9 @@ async function runClosing(s: StateRow, day: string, now: Date, known: Record<str
     return { sent: false, error: message };
   }
   try {
-    const r = await deliverClosing(s, msg);
+    const r = await deliverClosing(s, msg, day);
     await patchState({ closing_day: day, closing_at: new Date().toISOString(), closing_error: r.note?.slice(0, 300) ?? null });
-    return { sent: true, via: r.via };
+    return { sent: true, via: r.via, pushed: r.pushed };
   } catch (e) {
     const message = e instanceof Error ? e.message : "마감 요약을 보내지 못했어요.";
     await patchState({ closing_day: day, closing_error: message.slice(0, 300) }).catch(() => {});
@@ -479,8 +493,8 @@ export async function sendClosingNow(origin: string, userId: string): Promise<Cl
   const fresh = hit && now.getTime() - hit.at < 60_000 ? hit : { at: now.getTime(), msg: await closingMessage(day, now, {}, hasV21(s) && s.auto_stock === true) };
   closingTestCache.clear();
   closingTestCache.set(day, fresh);
-  const r = await deliverClosing(s, fresh.msg, userId);
-  return { via: r.via, text: fresh.msg.text, note: r.note };
+  const r = await deliverClosing(s, fresh.msg, day, userId);
+  return { via: r.via, pushed: r.pushed, text: fresh.msg.text, note: r.note };
 }
 
 /** 재고 자동 차감 상태 (매출 화면) */

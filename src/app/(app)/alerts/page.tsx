@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
 import { Loading, PageHeader, Toggle } from "@/components/ui";
 import { CLOSING_HOURS, closingHourLabel } from "@/lib/closing";
-import { dayLabel } from "@/lib/day";
+import { dayLabel, kstTime, timeLabel } from "@/lib/day";
 import { relTime } from "@/lib/format";
 import { currentSubscription, deviceName, isIOS, pushSupport, resetPush, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push";
 import { useAlertStatus, useRefresh } from "@/lib/queries";
@@ -127,7 +127,7 @@ export default function AlertsPage() {
     try {
       const r = await store().sendClosingNow();
       setSent(r);
-      toast(r.via === "kakao" ? "카톡 ‘나와의 채팅’으로 보냈어요!" : "카톡 대신 이 폰 알림으로 보냈어요", r.via === "kakao" ? "wow" : "wink");
+      toast(r.via !== "kakao" ? "카톡 대신 이 폰 알림으로 보냈어요" : r.pushed > 0 ? "카톡과 폰 알림으로 보냈어요!" : "카톡 ‘나와의 채팅’으로 보냈어요!", r.via === "kakao" ? "wow" : "wink");
       await refresh("alerts");
     } catch (e) {
       toast(e instanceof Error ? e.message : "마감 요약을 보내지 못했어요", "sad");
@@ -264,7 +264,7 @@ export default function AlertsPage() {
                     checked={st.closing.on}
                     onChange={(v) => void setShop({ closing: v })}
                     label="마감 요약 받기"
-                    desc={st.kakaoConnected ? "하루 매출 · 많이 팔린 것 · 내일 주문을 카톡 한 통으로" : "하루 매출 · 많이 팔린 것 · 내일 주문을 폰 알림 한 번으로"}
+                    desc={st.kakaoConnected ? "하루 매출 · 많이 팔린 것 · 내일 주문을 카톡 한 통 + 폰 알림으로" : "하루 매출 · 많이 팔린 것 · 내일 주문을 폰 알림 한 번으로"}
                   />
                 </div>
                 <label className="flex items-center justify-between gap-2 rounded-2xl bg-cream px-3 py-2 text-sm">
@@ -288,13 +288,16 @@ export default function AlertsPage() {
                 {sent && (
                   <div className="space-y-1.5 rounded-2xl bg-cream p-3 text-sm">
                     {sent.via === "kakao" ? (
-                      <p className="font-semibold text-matcha-700">✓ 카톡 ‘나와의 채팅’으로 보냈어요</p>
+                      <p className="font-semibold text-matcha-700">✓ 카톡 ‘나와의 채팅’{sent.pushed > 0 ? " + 폰 알림" : ""}으로 보냈어요</p>
                     ) : (
                       <p className="font-semibold text-butter-700">{sent.note ?? "카카오톡이 연결돼 있지 않아서 이 폰 알림으로 보냈어요"}</p>
                     )}
                     <p className="whitespace-pre-line">{sent.text}</p>
                     {sent.via === "kakao" && (
                       <p className="text-xs text-ink-soft">
+                        {sent.pushed > 0
+                          ? "카톡은 알림 없이 ‘나와의 채팅’에 쌓여서, 폰 알림을 같이 울려요. "
+                          : "카톡 ‘나에게 보내기’는 알림이 안 떠요. 위에서 ‘이 폰에서 알림 받기’를 켜 두면 폰도 같이 울려요. "}
                         <KakaoHint />
                       </p>
                     )}
@@ -310,11 +313,17 @@ export default function AlertsPage() {
               <ul className="space-y-1 text-xs text-ink-soft">
                 {st.closing.lastAt && st.closing.lastDay && (
                   <li>
-                    마지막으로 보낸 요약: {dayLabel(st.closing.lastDay)} ({relTime(st.closing.lastAt)})
+                    마지막으로 보낸 요약: {dayLabel(st.closing.lastDay)} 마감 · {timeLabel(kstTime(st.closing.lastAt))}에 보냄 ({relTime(st.closing.lastAt)})
                   </li>
                 )}
                 {st.closing.lastError && <li className="text-danger">{st.closing.lastError}</li>}
-                {isAdmin && !st.kakaoConnected && <li>주문 화면에서 카카오톡을 연결하면 카톡으로 와요.</li>}
+                {isAdmin && !st.kakaoConnected && <li>주문 화면에서 카카오톡을 연결하면 카톡으로도 와요.</li>}
+                {isAdmin && st.kakaoConnected && (
+                  <li>
+                    카톡은 알림 없이 ‘나와의 채팅’에 조용히 쌓여요. 그래서 폰 알림도 같이 울려요
+                    {st.allDevices > 0 ? " — 글 전체는 카톡에 있어요." : " — 지금은 알림 받는 폰이 없으니 위에서 ‘이 폰에서 알림 받기’를 켜 주세요."}
+                  </li>
+                )}
               </ul>
             )}
           </section>

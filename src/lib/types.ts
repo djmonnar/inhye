@@ -616,7 +616,10 @@ export interface ClosingStatus {
 
 /** ‘지금 보내 보기’ 결과 */
 export interface ClosingSent {
+  /** 글 전체가 간 곳 — 카톡이 됐으면 kakao (폰 알림도 같이 가요), 아니면 폰 알림만 */
   via: "kakao" | "push";
+  /** 폰 알림을 받은 내 기기 수 (카톡 ‘나에게 보내기’는 알림이 안 떠서 같이 보내요) */
+  pushed: number;
   /** 보낸 글 */
   text: string;
   /** 카톡으로 못 보내서 폰 알림으로 보냈을 때의 까닭 */
