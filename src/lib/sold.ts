@@ -54,6 +54,22 @@ export function soldOf(sold: PosSold | null | undefined, product: Pick<Product, 
   return hit ? { qty: hit[0], amount: hit[1] } : { qty: 0, amount: 0 };
 }
 
+/** 팔린 순서로 줄 세우는 기준 — 개수(많이 팔린순) · 금액(판매 금액순) */
+export const SOLD_SORTS = [
+  { by: "qty", label: "많이 팔린순" },
+  { by: "amount", label: "판매 금액순" },
+] as const;
+export type SoldSort = (typeof SOLD_SORTS)[number]["by"];
+
+/**
+ * 많이 팔린 것부터 (정렬용). by = "qty"면 개수 → 금액, "amount"면 금액 → 개수 순으로 봐요.
+ * 팔린 개수를 모르는 상품(null)은 맨 뒤. 0이면 순서를 못 가린 거예요 (이름순 등은 부르는 쪽에서).
+ */
+export function compareSold(x: SoldCount | null, y: SoldCount | null, by: SoldSort): number {
+  if (!x || !y) return (y ? 1 : 0) - (x ? 1 : 0);
+  return by === "qty" ? y.qty - x.qty || y.amount - x.amount : y.amount - x.amount || y.qty - x.qty;
+}
+
 /** 팔리는 빠르기 — "하루 2.3개꼴" · "하루 0.8개꼴" · "15일에 1개꼴"(이틀에 하나보다 느릴 때). 안 팔렸거나 하루치면 "" */
 export function soldPace(qty: number, span: SoldSpan): string {
   if (qty <= 0 || span <= 1) return "";

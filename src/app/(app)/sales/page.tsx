@@ -170,7 +170,7 @@ function LiveSales({ products }: { products: Product[] }) {
         <ReceiptText size={16} /> 영수증별로 보기 (시간대 · 결제수단 · 취소) <ChevronRight size={16} />
       </Link>
       <Link href="/products?sort=sold" className="btn-soft btn-sm mt-2 w-full">
-        <Trophy size={16} /> 상품마다 팔린 개수 (오늘 · 7일 · 30일) <ChevronRight size={16} />
+        <Trophy size={16} /> 상품마다 팔린 개수 · 금액 (오늘 · 7일 · 30일) <ChevronRight size={16} />
       </Link>
     </section>
   );

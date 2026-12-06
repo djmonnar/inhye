@@ -9,11 +9,11 @@ import { EmptyState, Loading, NewBadge, PageHeader, ProductThumb, StockBadge } f
 import { productHref } from "@/lib/links";
 import { AUTO_TAG, isNewProduct, isWebBarcode, margin, NEW_DAYS, needsKioskSync, num, searchText, stockLevel, won } from "@/lib/format";
 import { useCategories, useProducts, useSupplierMap } from "@/lib/queries";
-import { soldOf, soldSpanShort } from "@/lib/sold";
+import { compareSold, soldOf, soldSpanShort } from "@/lib/sold";
 import type { Product } from "@/lib/types";
 
 type Status = "all" | "fresh" | "unsold" | "low" | "kiosk" | "inactive" | "nosupplier" | "nophoto" | "webcode" | "auto";
-type Sort = "new" | "sold" | "name" | "stock" | "margin" | "price";
+type Sort = "new" | "sold" | "amount" | "name" | "stock" | "margin" | "price";
 
 const STATUS: { value: Status; label: string }[] = [
   { value: "all", label: "전체" },
@@ -94,19 +94,16 @@ function ProductsList() {
     });
     const by: Record<Sort, (a: Product, b: Product) => number> = {
       new: (a, b) => b.created_at.localeCompare(a.created_at),
-      // 많이 팔린 것부터 — 같으면 금액, 이름 순. 팔린 개수를 모르는 상품은 맨 아래
-      sold: (a, b) => {
-        const x = soldOf(sold, a, span);
-        const y = soldOf(sold, b, span);
-        if (!x || !y) return (y ? 1 : 0) - (x ? 1 : 0) || a.name.localeCompare(b.name, "ko");
-        return y.qty - x.qty || y.amount - x.amount || a.name.localeCompare(b.name, "ko");
-      },
+      // 많이 팔린 것부터(개수) — 같으면 금액, 이름 순. 팔린 개수를 모르는 상품은 맨 아래
+      sold: (a, b) => compareSold(soldOf(sold, a, span), soldOf(sold, b, span), "qty") || a.name.localeCompare(b.name, "ko"),
+      // 판매 금액(개수 × 판 값)이 큰 것부터 — 같으면 개수, 이름 순
+      amount: (a, b) => compareSold(soldOf(sold, a, span), soldOf(sold, b, span), "amount") || a.name.localeCompare(b.name, "ko"),
       name: (a, b) => a.name.localeCompare(b.name, "ko"),
       stock: (a, b) => a.stock_qty - b.stock_qty,
       margin: (a, b) => margin(b.cost_price, b.sale_price).rate - margin(a.cost_price, a.sale_price).rate,
       price: (a, b) => b.sale_price - a.sale_price,
     };
-    list = [...list].sort(by[sort]);
+    list = [...list].sort(by[sort] ?? by.new);
     return list;
   }, [products, q, category, supplierId, status, sort, suppliers, now, sold, span]);
 
@@ -219,6 +216,7 @@ function ProductsList() {
           <select className="input py-1.5 text-sm" value={sort} onChange={(e) => setParam("sort", e.target.value)} aria-label="정렬">
             <option value="new">최신순</option>
             <option value="sold">많이 팔린순</option>
+            <option value="amount">판매 금액순</option>
             <option value="name">이름순</option>
             <option value="stock">재고 적은순</option>
             <option value="margin">마진 높은순</option>
@@ -227,7 +225,16 @@ function ProductsList() {
         </div>
       </div>
 
-      <SoldSpanBar span={span} onChange={setSpan} fetchedAt={sold?.fetchedAt} error={soldError} busy={soldBusy} onReload={reloadSold}>
+      <SoldSpanBar
+        span={span}
+        onChange={setSpan}
+        sort={sort === "sold" ? "qty" : sort === "amount" ? "amount" : null}
+        onSort={(s) => setParam("sort", s === "qty" ? "sold" : (s ?? ""))}
+        fetchedAt={sold?.fetchedAt}
+        error={soldError}
+        busy={soldBusy}
+        onReload={reloadSold}
+      >
         {sold ? `보이는 상품 합계 ${num(soldTotal.qty)}개 팔림 · ${won(soldTotal.amount)}${sold.sample ? " (체험 샘플)" : ""}` : ""}
       </SoldSpanBar>
 
@@ -274,7 +281,7 @@ function ProductsList() {
                       마진 {margin(p.cost_price, p.sale_price).rate.toFixed(0)}%
                     </p>
                   )}
-                  <SoldText count={soldOf(sold, p, span)} />
+                  <SoldText count={soldOf(sold, p, span)} amount={sort === "amount"} />
                 </div>
               </Link>
             </li>
@@ -293,7 +300,7 @@ function ProductsList() {
                     <span className="font-cute tabular-nums">{won(p.sale_price)}</span>
                     <StockBadge product={p} />
                   </div>
-                  <SoldText count={soldOf(sold, p, span)} className="mt-0.5" />
+                  <SoldText count={soldOf(sold, p, span)} amount={sort === "amount"} className="mt-0.5" />
                 </div>
               </Link>
             </li>

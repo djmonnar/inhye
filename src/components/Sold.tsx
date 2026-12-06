@@ -6,7 +6,19 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useToast } from "@/components/providers";
 import { kstToday } from "@/lib/day";
 import { num, relTime, won } from "@/lib/format";
-import { DEFAULT_SOLD_SPAN, isSoldSpan, SOLD_SPANS, soldOf, soldPace, soldSpanLabel, soldSpanShort, type SoldCount, type SoldSpan } from "@/lib/sold";
+import {
+  DEFAULT_SOLD_SPAN,
+  isSoldSpan,
+  SOLD_SORTS,
+  SOLD_SPANS,
+  soldOf,
+  soldPace,
+  soldSpanLabel,
+  soldSpanShort,
+  type SoldCount,
+  type SoldSort,
+  type SoldSpan,
+} from "@/lib/sold";
 import { store } from "@/lib/store";
 import type { Product } from "@/lib/types";
 
@@ -69,18 +81,26 @@ export function useSoldSpan(): [SoldSpan, (s: SoldSpan) => void] {
   return [span, pick];
 }
 
-/** 목록 한 줄에 붙는 "12개 팔림" · "안 팔림" (모르면 아무것도 안 그려요) */
-export function SoldText({ count, className = "" }: { count: SoldCount | null; className?: string }) {
+/** 목록 한 줄에 붙는 "12개 팔림" · "안 팔림" (모르면 아무것도 안 그려요). amount = 판매 금액순으로 볼 때 "12개 · 36,000원" */
+export function SoldText({ count, amount = false, className = "" }: { count: SoldCount | null; amount?: boolean; className?: string }) {
   if (!count) return null;
-  if (count.qty > 0) return <p className={`text-xs font-semibold tabular-nums text-berry-600 ${className}`}>{num(count.qty)}개 팔림</p>;
+  if (count.qty > 0) {
+    return (
+      <p className={`text-xs font-semibold tabular-nums text-berry-600 ${className}`}>
+        {amount ? `${num(count.qty)}개 · ${won(count.amount)}` : `${num(count.qty)}개 팔림`}
+      </p>
+    );
+  }
   if (count.qty < 0) return <p className={`text-xs tabular-nums text-ink-soft ${className}`}>반품 {num(-count.qty)}개</p>;
   return <p className={`text-xs text-ink-faint ${className}`}>안 팔림</p>;
 }
 
-/** 기간 고르기 + 받아 온 때 + 새로고침 (상품 목록 위) */
+/** 기간 고르기 + 팔린 순서로 보기(개수·금액) + 받아 온 때 + 새로고침 (상품 목록 위) */
 export function SoldSpanBar({
   span,
   onChange,
+  sort = null,
+  onSort,
   fetchedAt,
   error,
   busy,
@@ -89,6 +109,10 @@ export function SoldSpanBar({
 }: {
   span: SoldSpan;
   onChange: (s: SoldSpan) => void;
+  /** 지금 팔린 순서로 보는 중이면 그 기준 (아니면 null) */
+  sort?: SoldSort | null;
+  /** 주면 ‘많이 팔린순 · 판매 금액순’ 버튼이 나와요. 켜진 걸 또 누르면 null(원래 순서로) */
+  onSort?: (s: SoldSort | null) => void;
   fetchedAt?: string;
   error?: string;
   busy?: boolean;
@@ -108,6 +132,16 @@ export function SoldSpanBar({
           <RefreshCw size={16} className={busy ? "animate-spin" : ""} />
         </button>
       </div>
+      {onSort && (
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <span className="shrink-0 text-xs text-ink-soft">순서</span>
+          {SOLD_SORTS.map((s) => (
+            <button type="button" key={s.by} className="chip px-2.5 py-0.5 text-xs" data-on={sort === s.by} aria-pressed={sort === s.by} onClick={() => onSort(sort === s.by ? null : s.by)}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
       {error ? (
         <p className="mt-1 text-xs text-danger" role="alert">
           {error}

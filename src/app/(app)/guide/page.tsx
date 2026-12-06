@@ -50,7 +50,7 @@ const STATUS = [
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "빅솔론 상품 · 상품 사진을 매일 아침 앱에 자동으로 맞추기" },
   { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "엑셀 화면에서 여러 상품 한꺼번에 올리기(미리 확인 → 올리기) · 키오스크 프린터 용지 알림" },
   { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "매일 밤 하루 마감 요약을 카톡 한 통 + 폰 알림으로 (더보기 → 매출 알림에서 켜기)" },
-  { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "상품마다 팔린 개수 — 오늘 · 7일 · 30일 (상품 목록 · 상품 화면, ‘많이 팔린순’ 정렬)" },
+  { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "상품마다 팔린 개수 — 오늘 · 7일 · 30일 (상품 목록 · 상품 화면, ‘많이 팔린순’ · ‘판매 금액순’으로 보기)" },
   { tone: "bg-butter-100 text-butter-700", mark: "파일만 주시면", text: "히엘페이 정산 엑셀 → 일/월 카드 매출 · 수수료" },
   { tone: "bg-berry-100 text-berry-700", mark: "업체 협조 필요", text: "히엘페이 결제 내역 자동 연동 (공개 API 없음)" },
 ];
