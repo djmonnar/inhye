@@ -28,6 +28,7 @@ import type {
   OrderInput,
   PosLive,
   PosSettle,
+  PosSold,
   PosReceiptsDay,
   PosSale,
   PosStatus,
@@ -630,6 +631,10 @@ export function createSupabaseStore(): DataStore {
 
     async posSettle(start, end) {
       return api<PosSettle>(`/api/pos/settle?${new URLSearchParams({ start, end }).toString()}`, "GET");
+    },
+
+    async posSold(fresh) {
+      return api<PosSold>(`/api/pos/sold${fresh ? "?fresh=1" : ""}`, "GET");
     },
 
     async posReceipts(day) {

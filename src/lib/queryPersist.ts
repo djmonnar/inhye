@@ -31,6 +31,7 @@ const PERSIST_KEYS = new Set([
   "pos",
   "pos-live",
   "pos-receipts",
+  "pos-sold",
   "kakao",
   "kakao-bot",
   "logen",

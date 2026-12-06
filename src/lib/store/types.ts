@@ -25,6 +25,7 @@ import type {
   OrderInput,
   PosLive,
   PosSettle,
+  PosSold,
   PosReceiptsDay,
   PosSale,
   PosStatus,
@@ -160,6 +161,8 @@ export interface DataStore {
   posLive(day: string): Promise<PosLive>;
   /** 기간 판매를 빅솔론 분류명과 같이 (A/B 정산, 최대 31일) */
   posSettle(start: string, end: string): Promise<PosSettle>;
+  /** 상품별 팔린 개수 (오늘·7일·30일, 저장 없음). 서버가 10분에 한 번만 새로 받아요 — fresh = ‘새로고침’을 누름(1분에 한 번) */
+  posSold(fresh?: boolean): Promise<PosSold>;
   /** 빅솔론 하루치 영수증(건별)을 바로 보기만 해요. */
   posReceipts(day: string): Promise<PosReceiptsDay>;
 

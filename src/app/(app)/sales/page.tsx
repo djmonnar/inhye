@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, CircleHelp, Plus, ReceiptText, RefreshCw } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, Plus, ReceiptText, RefreshCw, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -168,6 +168,9 @@ function LiveSales({ products }: { products: Product[] }) {
       )}
       <Link href={`/sales/receipts?day=${day}`} className="btn-soft btn-sm mt-3 w-full">
         <ReceiptText size={16} /> 영수증별로 보기 (시간대 · 결제수단 · 취소) <ChevronRight size={16} />
+      </Link>
+      <Link href="/products?sort=sold" className="btn-soft btn-sm mt-2 w-full">
+        <Trophy size={16} /> 상품마다 팔린 개수 (오늘 · 7일 · 30일) <ChevronRight size={16} />
       </Link>
     </section>
   );

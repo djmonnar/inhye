@@ -4,14 +4,16 @@ import { LayoutGrid, List, Plus, ScanBarcode, Search, Table2, X } from "lucide-r
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { SoldSpanBar, SoldText, useSold, useSoldSpan } from "@/components/Sold";
 import { EmptyState, Loading, NewBadge, PageHeader, ProductThumb, StockBadge } from "@/components/ui";
 import { productHref } from "@/lib/links";
-import { AUTO_TAG, isNewProduct, isWebBarcode, margin, NEW_DAYS, needsKioskSync, searchText, stockLevel, won } from "@/lib/format";
+import { AUTO_TAG, isNewProduct, isWebBarcode, margin, NEW_DAYS, needsKioskSync, num, searchText, stockLevel, won } from "@/lib/format";
 import { useCategories, useProducts, useSupplierMap } from "@/lib/queries";
+import { soldOf, soldSpanShort } from "@/lib/sold";
 import type { Product } from "@/lib/types";
 
-type Status = "all" | "fresh" | "low" | "kiosk" | "inactive" | "nosupplier" | "nophoto" | "webcode" | "auto";
-type Sort = "new" | "name" | "stock" | "margin" | "price";
+type Status = "all" | "fresh" | "unsold" | "low" | "kiosk" | "inactive" | "nosupplier" | "nophoto" | "webcode" | "auto";
+type Sort = "new" | "sold" | "name" | "stock" | "margin" | "price";
 
 const STATUS: { value: Status; label: string }[] = [
   { value: "all", label: "전체" },
@@ -37,6 +39,9 @@ function ProductsList() {
   const sort = (params.get("sort") as Sort) || "new";
   const [view, setView] = useState<"list" | "grid">("list");
   const [now] = useState(() => Date.now());
+  // 상품마다 팔린 개수 (빅솔론 상품별 합계 — 오늘·7일·30일 중 고른 기간)
+  const { sold, error: soldError, busy: soldBusy, reload: reloadSold } = useSold();
+  const [span, setSpan] = useSoldSpan();
 
   useEffect(() => {
     try {
@@ -79,6 +84,8 @@ function ProductsList() {
       if (status === "webcode" && !isWebBarcode(p.barcode)) return false;
       if (status === "auto" && !p.tags.includes(AUTO_TAG)) return false;
       if (status === "fresh" && !isNewProduct(p, now)) return false;
+      // 판매 중인데 그 기간에 하나도 안 팔린 상품 (팔린 개수를 모르는 상품은 빼요)
+      if (status === "unsold" && (!p.is_active || soldOf(sold, p, span)?.qty !== 0)) return false;
       if (!needle) return true;
       const sup = p.supplier_id ? suppliers.get(p.supplier_id)?.name : "";
       return searchText(
@@ -87,6 +94,13 @@ function ProductsList() {
     });
     const by: Record<Sort, (a: Product, b: Product) => number> = {
       new: (a, b) => b.created_at.localeCompare(a.created_at),
+      // 많이 팔린 것부터 — 같으면 금액, 이름 순. 팔린 개수를 모르는 상품은 맨 아래
+      sold: (a, b) => {
+        const x = soldOf(sold, a, span);
+        const y = soldOf(sold, b, span);
+        if (!x || !y) return (y ? 1 : 0) - (x ? 1 : 0) || a.name.localeCompare(b.name, "ko");
+        return y.qty - x.qty || y.amount - x.amount || a.name.localeCompare(b.name, "ko");
+      },
       name: (a, b) => a.name.localeCompare(b.name, "ko"),
       stock: (a, b) => a.stock_qty - b.stock_qty,
       margin: (a, b) => margin(b.cost_price, b.sale_price).rate - margin(a.cost_price, a.sale_price).rate,
@@ -94,7 +108,21 @@ function ProductsList() {
     };
     list = [...list].sort(by[sort]);
     return list;
-  }, [products, q, category, supplierId, status, sort, suppliers, now]);
+  }, [products, q, category, supplierId, status, sort, suppliers, now, sold, span]);
+
+  /** 지금 보이는 상품이 그 기간에 팔린 합계 (카테고리·구매처로 거르면 그것만) */
+  const soldTotal = useMemo(() => {
+    let qty = 0;
+    let amount = 0;
+    for (const p of filtered) {
+      const c = soldOf(sold, p, span);
+      if (c) {
+        qty += c.qty;
+        amount += c.amount;
+      }
+    }
+    return { qty, amount };
+  }, [filtered, sold, span]);
 
   const supplierList = useMemo(() => [...suppliers.values()].sort((a, b) => a.name.localeCompare(b.name, "ko")), [suppliers]);
 
@@ -155,6 +183,7 @@ function ProductsList() {
           {[
             STATUS[0],
             ...(newCount ? [{ value: "fresh" as Status, label: `✨ NEW ${newCount} (${NEW_DAYS}일)` }] : []),
+            ...(sold ? [{ value: "unsold" as Status, label: `💤 ${soldSpanShort(span)} 안 팔린 상품` }] : []),
             ...STATUS.slice(1),
             ...(autoCount ? [{ value: "auto" as Status, label: `🆕 빅솔론에서 온 상품 ${autoCount}` }] : []),
             ...(webCount ? [{ value: "webcode" as Status, label: `🔗 바코드 확인 ${webCount}` }] : []),
@@ -189,6 +218,7 @@ function ProductsList() {
           </select>
           <select className="input py-1.5 text-sm" value={sort} onChange={(e) => setParam("sort", e.target.value)} aria-label="정렬">
             <option value="new">최신순</option>
+            <option value="sold">많이 팔린순</option>
             <option value="name">이름순</option>
             <option value="stock">재고 적은순</option>
             <option value="margin">마진 높은순</option>
@@ -196,6 +226,10 @@ function ProductsList() {
           </select>
         </div>
       </div>
+
+      <SoldSpanBar span={span} onChange={setSpan} fetchedAt={sold?.fetchedAt} error={soldError} busy={soldBusy} onReload={reloadSold}>
+        {sold ? `보이는 상품 합계 ${num(soldTotal.qty)}개 팔림 · ${won(soldTotal.amount)}${sold.sample ? " (체험 샘플)" : ""}` : ""}
+      </SoldSpanBar>
 
       {isLoading ? (
         <Loading />
@@ -240,6 +274,7 @@ function ProductsList() {
                       마진 {margin(p.cost_price, p.sale_price).rate.toFixed(0)}%
                     </p>
                   )}
+                  <SoldText count={soldOf(sold, p, span)} />
                 </div>
               </Link>
             </li>
@@ -248,7 +283,7 @@ function ProductsList() {
       ) : (
         <ul className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {filtered.map((p) => (
-            <li key={p.id} className="[contain-intrinsic-size:auto_15rem] [content-visibility:auto]">
+            <li key={p.id} className="[contain-intrinsic-size:auto_16rem] [content-visibility:auto]">
               <Link href={productHref(p.id)} className="card relative block overflow-hidden transition active:scale-[0.98]">
                 <ProductThumb product={p} className="aspect-square w-full" frame="border-b-2" />
                 <NewBadge product={p} className="absolute left-2 top-2 shadow" />
@@ -258,6 +293,7 @@ function ProductsList() {
                     <span className="font-cute tabular-nums">{won(p.sale_price)}</span>
                     <StockBadge product={p} />
                   </div>
+                  <SoldText count={soldOf(sold, p, span)} className="mt-0.5" />
                 </div>
               </Link>
             </li>

@@ -12,6 +12,7 @@ import type {
   PriceInput,
   PriceLog,
   PrintJob,
+  PosSold,
   PosSyncRun,
   PrintStation,
   Product,
@@ -765,6 +766,23 @@ export function createDemoStore(): DataStore {
       }));
       items.push({ code: "S009999", name: "분류 없는 샘플 상품", category: "EVENT", qty: 1, amount: 3000 });
       return { start, end, fetchedAt: new Date().toISOString(), items, sample: true };
+    },
+
+    async posSold() {
+      // 체험 모드: 화면을 미리 볼 수 있게 샘플이에요 (빅솔론에 접속하지 않아요). 빅솔론 코드가 없는 상품은 id로 적어요
+      const products = (await store.listProducts()).filter((p) => p.is_active);
+      const spans: PosSold["spans"] = { "1": {}, "7": {}, "30": {} };
+      const monthly = [24, 17, 9, 0, 6, 3, 12, 0, 2, 1];
+      products.forEach((p, i) => {
+        const key = p.kiosk_code ?? p.id;
+        const month = monthly[i % monthly.length];
+        const week = Math.round(month / 4);
+        const today = i % 3 === 0 ? Math.min(week, 2) : 0;
+        if (month) spans["30"][key] = [month, month * p.sale_price];
+        if (week) spans["7"][key] = [week, week * p.sale_price];
+        if (today) spans["1"][key] = [today, today * p.sale_price];
+      });
+      return { day: kstToday(), fetchedAt: new Date().toISOString(), spans, sample: true };
     },
 
     async posReceipts(day) {

@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { OrderTabs } from "@/components/OrderTabs";
 import { useToast } from "@/components/providers";
+import { useSold } from "@/components/Sold";
 import { StockSheet } from "@/components/StockSheet";
 import { EmptyState, Loading, PageHeader, ProductThumb } from "@/components/ui";
 import { productHref, supplierHref } from "@/lib/links";
 import { ensureUrl, num, stockLevel, won } from "@/lib/format";
 import { useProducts, useSupplierMap } from "@/lib/queries";
+import { soldOf } from "@/lib/sold";
 import type { Product, Supplier } from "@/lib/types";
 
 const suggestQty = (p: Product) => Math.max(p.safety_stock * 2 - p.stock_qty, p.safety_stock || 1, 1);
@@ -18,6 +20,8 @@ export default function ReorderPage() {
   const toast = useToast();
   const { data: products, isLoading } = useProducts();
   const suppliers = useSupplierMap();
+  // 최근 30일 팔린 개수 — 재고가 같으면 많이 팔린 것부터 보여요
+  const { sold } = useSold();
   const [qty, setQty] = useState<Record<string, number>>({});
   const [skip, setSkip] = useState<Record<string, boolean>>({});
   const [receive, setReceive] = useState<Product | null>(null);
@@ -31,9 +35,11 @@ export default function ReorderPage() {
       g.items.push(p);
       map.set(key, g);
     }
-    for (const g of map.values()) g.items.sort((a, b) => a.stock_qty - b.stock_qty);
+    for (const g of map.values()) {
+      g.items.sort((a, b) => a.stock_qty - b.stock_qty || (soldOf(sold, b, 30)?.qty ?? 0) - (soldOf(sold, a, 30)?.qty ?? 0));
+    }
     return [...map.values()].sort((a, b) => (a.supplier ? 0 : 1) - (b.supplier ? 0 : 1) || b.items.length - a.items.length);
-  }, [products, suppliers]);
+  }, [products, suppliers, sold]);
 
   const q = (p: Product) => qty[p.id] ?? suggestQty(p);
 
@@ -124,6 +130,15 @@ export default function ReorderPage() {
                         <p className="text-xs text-ink-soft">
                           재고 <b className={p.stock_qty <= 0 ? "text-danger" : "text-butter-700"}>{num(p.stock_qty)}</b> / 기준{" "}
                           {num(p.safety_stock)}
+                          {(() => {
+                            const c = soldOf(sold, p, 30);
+                            return c ? (
+                              <>
+                                {" "}
+                                · 30일 <b className={c.qty > 0 ? "text-berry-600" : ""}>{num(c.qty)}</b>개 팔림
+                              </>
+                            ) : null;
+                          })()}
                         </p>
                       </div>
                       <input

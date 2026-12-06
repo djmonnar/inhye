@@ -23,6 +23,7 @@ import { KioskPush } from "@/components/KioskPush";
 import { PromoSheet } from "@/components/PromoSheet";
 import { useAuth, useToast } from "@/components/providers";
 import { SendLabelSheet } from "@/components/SendLabelSheet";
+import { SoldCard } from "@/components/Sold";
 import { SourcePrices } from "@/components/SourcePrices";
 import { StockSheet } from "@/components/StockSheet";
 import { KIND_LABEL, KIND_STYLE } from "@/components/SupplierSheet";
@@ -195,6 +196,9 @@ function ProductDetail() {
             <p className="text-[11px] text-ink-soft tabular-nums">{won(m.amount)}</p>
           </div>
         </section>
+
+        {/* 팔린 개수 (빅솔론 — 오늘 · 7일 · 30일) */}
+        <SoldCard product={product} />
 
         {/* 재고 */}
         <section className="card p-4">

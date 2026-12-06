@@ -523,6 +523,19 @@ export interface PosSettle {
   sample?: boolean;
 }
 
+/**
+ * 상품별 팔린 개수 — 빅솔론 상품별 합계를 오늘·7일·30일로 받은 것 (저장 안 함).
+ * 계산·찾기는 `src/lib/sold.ts`.
+ */
+export interface PosSold {
+  /** 한국 날짜 오늘 (YYYY-MM-DD) = 기간의 끝 */
+  day: string;
+  fetchedAt: string;
+  /** 기간(오늘 포함 며칠) → 빅솔론 상품 코드 → [개수, 금액] */
+  spans: Record<"1" | "7" | "30", Record<string, [number, number]>>;
+  sample?: boolean;
+}
+
 /** 빅솔론 영수증(건별 매출) — 보기 전용으로 정리한 모양 */
 export interface PosReceiptGoods {
   code: string | null;
