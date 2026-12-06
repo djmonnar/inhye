@@ -1,10 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import webpush from "web-push";
+import { buildClosing, CLOSING_DEFAULT_HOUR, closingStock, closingTarget, validClosingHour, type ClosingMessage } from "../closing";
 import { cancelAlertText, cancelDays, isSale, pickCancels, pickNewSales, salesAlertText, salesTotal, stockAlertText } from "../salesAlert";
-import type { AlertStatus, AutoStockStatus, PosReceipt } from "../types";
+import type { AlertStatus, AutoStockStatus, ClosingSent, PosReceipt } from "../types";
 import { adminClient } from "./admin";
 import { bixolonStatus, fetchBixolonReceipts } from "./bixolon";
-import { appUrl, loadTokens, sendMemo } from "./kakao";
+import { appUrl, kakaoConfigured, loadTokens, sendMemo } from "./kakao";
 import { shiftDay } from "../day";
 import { daysUntil, earliestSyncDay, kstDay, lastSaleMoveAt, lastSyncedDay, stockDropsSince, stockStartDay, syncBixolonDays } from "./pos";
 
@@ -19,6 +20,10 @@ import { daysUntil, earliestSyncDay, kstDay, lastSaleMoveAt, lastSyncedDay, stoc
  * - 재고 자동 차감(auto_stock): 새 결제·취소가 보이면 다음 확인 두 번(약 10분·20분 뒤)에 그날 판매 합계를 받아 재고에 반영해요.
  *   빅솔론 합계는 판매 후 최대 10분 늦게 잡혀서 바로 받지 않아요. 재고가 임박·품절로 넘어가면 알려요.
  *   매출 알림이 꺼져 있어도 자동 차감이 켜져 있으면 확인은 돌아요 (알림만 안 보내요).
+ *
+ * 스키마 v22 (2026-12-06) — 하루 마감 요약(closing_on): 고른 시각이 되면 같은 확인이 받은 그날 영수증으로
+ *   매출·많이 팔린 것·재고·다음 날 주문을 카톡 한 통으로 보내요(카톡이 없으면 폰 알림). 하루에 한 번만 시도해요.
+ *   빅솔론은 지난주 같은 요일 하루치를 한 번 더 받을 뿐이에요. 다른 알림이 다 꺼져 있으면 그 시각에만 확인이 돌아요.
  */
 
 interface StateRow {
@@ -47,9 +52,18 @@ interface StateRow {
   sweep_day?: string | null;
   last_stock_at?: string | null;
   last_stock_error?: string | null;
+  // ---- 스키마 v22: 하루 마감 요약 (없으면 undefined — 화면이 ‘DB 업데이트 필요’를 알려요)
+  closing_on?: boolean;
+  /** 보낼 한국 시각 (0~5시면 방금 끝난 어제 것) */
+  closing_hour?: number;
+  /** 마지막으로 보낸(시도한) 날 — 같은 날 것을 두 번 보내지 않아요 */
+  closing_day?: string | null;
+  closing_at?: string | null;
+  closing_error?: string | null;
 }
 
 const hasV21 = (s: StateRow | null): s is StateRow => Boolean(s && "auto_stock" in s);
+const hasV22 = (s: StateRow | null): s is StateRow => Boolean(s && "closing_on" in s);
 /** 며칠 지나서 한 취소·반품을 찾으려고 하루 한 번 살펴보는 날 수 */
 const SWEEP_DAYS = 7;
 /** 새 결제·취소를 본 뒤 재고를 반영하는 횟수 — 다음 확인(약 10분 뒤)과 그다음(약 20분 뒤) */
@@ -96,10 +110,18 @@ export async function ensureAlertState(origin?: string): Promise<StateRow> {
 }
 
 /** 켜기·끄기 — 다시 켤 땐 꺼져 있던 동안 결제를 한꺼번에 알리지 않게 처음부터 훑어요 */
-export async function setSalesAlerts(origin: string, patch: { enabled?: boolean; kakao?: boolean }) {
+export async function setSalesAlerts(origin: string, patch: { enabled?: boolean; kakao?: boolean; closing?: boolean; closingHour?: number }) {
   const s = await ensureAlertState(origin);
   const next: Partial<StateRow> = {};
   if (typeof patch.kakao === "boolean") next.kakao = patch.kakao;
+  if (typeof patch.closing === "boolean" || patch.closingHour !== undefined) {
+    if (!hasV22(s)) throw new AlertNotReady(NEEDS_V22);
+    if (typeof patch.closing === "boolean") next.closing_on = patch.closing;
+    if (patch.closingHour !== undefined) {
+      if (!validClosingHour(patch.closingHour)) throw new Error("0시부터 23시 사이로 골라 주세요.");
+      next.closing_hour = patch.closingHour;
+    }
+  }
   if (typeof patch.enabled === "boolean") {
     next.enabled = patch.enabled;
     if (patch.enabled && !s.enabled) {
@@ -132,6 +154,15 @@ export async function alertStatus(userId: string, origin: string): Promise<Alert
     lastCheckAt: s.last_check_at,
     lastAlertAt: s.last_alert_at,
     lastError: s.last_error,
+    closing: hasV22(s)
+      ? {
+          on: s.closing_on === true,
+          hour: validClosingHour(s.closing_hour) ? s.closing_hour : CLOSING_DEFAULT_HOUR,
+          lastDay: s.closing_day ?? null,
+          lastAt: s.closing_at ?? null,
+          lastError: s.closing_error ?? null,
+        }
+      : null,
   };
 }
 
@@ -207,6 +238,8 @@ export type PollResult =
       kakao?: boolean;
       /** 재고 자동 차감 — 이번에 반영했으면 바뀐 줄 수, 실패했으면 이유 */
       stock?: { applied: number; days: number; drops: number } | { error: string };
+      /** 하루 마감 요약 — 이번 확인에서 보냈으면 */
+      closing?: { sent: boolean; via?: "kakao" | "push"; error?: string };
       error?: string;
     };
 
@@ -227,7 +260,10 @@ export async function pollSales(now = new Date()): Promise<PollResult> {
   const s = await loadAlertState();
   const v21 = hasV21(s);
   const autoStock = v21 && s.auto_stock === true;
-  if (!s || (!s.enabled && !autoStock)) return { skipped: "off" };
+  // 하루 마감 요약 — 고른 시각이 됐고 그날 것을 아직 안 보냈으면 이번 확인에 얹어요
+  const closing = hasV22(s) && s.closing_on === true ? closingTarget(now, validClosingHour(s.closing_hour) ? s.closing_hour : CLOSING_DEFAULT_HOUR) : null;
+  const closingDay = closing?.due && s?.closing_day !== closing.day ? closing.day : null;
+  if (!s || (!s.enabled && !autoStock && !closingDay)) return { skipped: "off" };
   if (s.last_check_at && now.getTime() - new Date(s.last_check_at).getTime() < MIN_GAP_MS) return { skipped: "too-soon" };
   if (!bixolonStatus().apiKey) {
     await patchState({ last_check_at: now.toISOString(), last_error: "Vercel 환경변수에 BIXOLON_API_KEY가 없어요." });
@@ -235,6 +271,11 @@ export async function pollSales(now = new Date()): Promise<PollResult> {
   }
   // 먼저 ‘확인함’을 적어 둬요 — 혹시 두 번 불려도 빅솔론을 연달아 부르지 않게
   await patchState({ last_check_at: now.toISOString() });
+
+  // 마감 요약만 켜져 있을 땐 새 결제·취소를 살필 일이 없어요 → 요약에 쓸 것만 받아요 (‘본 결제’ 기록도 안 건드려요)
+  if (!s.enabled && !autoStock) {
+    return { checked: 0, fresh: 0, closing: closingDay ? await runClosing(s, closingDay, now, {}, false) : undefined };
+  }
 
   const today = kstDay(now);
   try {
@@ -330,6 +371,12 @@ export async function pollSales(now = new Date()): Promise<PollResult> {
         out.stock = { error: message };
       }
     }
+
+    if (closingDay) {
+      const known: Record<string, PosReceipt[]> = { [today]: todays };
+      if (prev && s.day) known[s.day] = prev;
+      out.closing = await runClosing(s, closingDay, now, known, autoStock);
+    }
     return out;
   } catch (e) {
     const message = e instanceof Error ? e.message : "빅솔론에서 받아오지 못했어요.";
@@ -339,6 +386,101 @@ export async function pollSales(now = new Date()): Promise<PollResult> {
 }
 
 const NEEDS_V21 = "DB 업데이트(v21)가 필요해요. 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 눌러 주세요.";
+const NEEDS_V22 = "DB 업데이트(v22)가 필요해요. 설정 화면(/setup)에서 ‘앱에서 바로 실행’을 눌러 주세요.";
+
+// ---------------------------------------------------------------------------
+// 하루 마감 요약 (스키마 v22, 2026-12-06)
+// ---------------------------------------------------------------------------
+
+/**
+ * 그날 마감 요약 글을 만들어요. known = 이번 확인에서 이미 받은 날의 영수증 (또 받지 않게).
+ * 빅솔론은 지난주 같은 요일 하루치만 한 번 더 불러요 — 못 받아도 요약은 보내요(비교 줄만 빠져요).
+ */
+async function closingMessage(day: string, now: Date, known: Record<string, PosReceipt[] | undefined>, withStock: boolean): Promise<ClosingMessage> {
+  const receipts = known[day] ?? (await fetchBixolonReceipts(day)).receipts;
+  const lastWeekTotal = await fetchBixolonReceipts(shiftDay(day, -7))
+    .then((r) => salesTotal(r.receipts))
+    .catch(() => null);
+  // 재고 줄은 자동 차감이 켜져 있을 때만 (안 켜면 재고가 판매를 안 따라가서 숫자가 뜻이 없어요)
+  let stock: { out: string[]; low: string[] } | null = null;
+  if (withStock) {
+    const { data } = await sb().from("products").select("name, stock_qty, safety_stock").eq("is_active", true).or("stock_qty.lte.0,safety_stock.gt.0").limit(5000);
+    if (data) stock = closingStock(data as { name: string; stock_qty: number; safety_stock: number }[], receipts);
+  }
+  const { data: orders } = await sb().from("orders").select("method, due_date, ship_date").eq("status", "open");
+  return buildClosing({
+    day,
+    receipts,
+    lastWeekTotal,
+    stock,
+    orders: (orders ?? []) as { method: string; due_date: string; ship_date: string | null }[],
+    nextLabel: day === kstDay(now) ? "내일" : "오늘",
+  });
+}
+
+/** 카톡 ‘나에게 보내기’로, 카톡이 없거나 안 되면 폰 알림으로. userId를 주면 폰 알림은 그 사람 기기만 (보내 보기) */
+async function deliverClosing(s: StateRow, msg: ClosingMessage, userId?: string): Promise<{ via: "kakao" | "push"; note?: string }> {
+  /** 카톡으로 못 보낸 까닭 (연결돼 있는데 실패했을 때만) */
+  let why: string | undefined;
+  if (kakaoConfigured() && (await loadTokens().catch(() => null))) {
+    try {
+      await sendMemo(msg.text, `${s.app_url ?? appUrl()}/sales`, "매출 보기");
+      return { via: "kakao" };
+    } catch (e) {
+      why = e instanceof Error ? e.message : "카카오톡 연결을 확인해 주세요.";
+    }
+  }
+  const push = await sendPush({ title: msg.title, body: msg.body, url: "/sales", tag: "closing" }, userId);
+  if (!push.sent) {
+    throw new Error(
+      why ? `카톡으로 못 보냈고 알림 받는 폰도 없어요 — ${why}` : "카카오톡이 연결돼 있지 않고 알림 받는 폰도 없어요. 주문 화면에서 카카오톡을 연결해 주세요.",
+    );
+  }
+  return { via: "push", note: why ? `카톡으로 못 보내서 폰 알림으로 보냈어요 — ${why}` : undefined };
+}
+
+/**
+ * 정한 시각의 마감 요약.
+ * - 그날 영수증을 못 받았으면(빅솔론이 잠깐 안 될 때) 적어만 두고 다음 확인(10분 뒤) 때 다시 해요 — 확인 한 번에 한 번뿐이라 더 자주 부르진 않아요.
+ * - 글은 만들었는데 보낼 곳이 없으면 그날은 그만해요 (10분마다 빅솔론을 또 부르지 않게). 까닭은 화면에 보여요.
+ */
+async function runClosing(s: StateRow, day: string, now: Date, known: Record<string, PosReceipt[]>, withStock: boolean) {
+  let msg: ClosingMessage;
+  try {
+    msg = await closingMessage(day, now, known, withStock);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "빅솔론에서 받아오지 못했어요.";
+    await patchState({ closing_error: message.slice(0, 300) }).catch(() => {});
+    return { sent: false, error: message };
+  }
+  try {
+    const r = await deliverClosing(s, msg);
+    await patchState({ closing_day: day, closing_at: new Date().toISOString(), closing_error: r.note?.slice(0, 300) ?? null });
+    return { sent: true, via: r.via };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "마감 요약을 보내지 못했어요.";
+    await patchState({ closing_day: day, closing_error: message.slice(0, 300) }).catch(() => {});
+    return { sent: false, error: message };
+  }
+}
+
+const closingTestCache = new Map<string, { at: number; msg: ClosingMessage }>();
+
+/** ‘지금 보내 보기’ (관리자) — 오늘 지금까지로 만든 요약을 바로 보내요. 정한 시각의 요약과는 따로예요 */
+export async function sendClosingNow(origin: string, userId: string): Promise<ClosingSent> {
+  const s = await ensureAlertState(origin);
+  if (!hasV22(s)) throw new AlertNotReady(NEEDS_V22);
+  if (!bixolonStatus().apiKey) throw new Error("Vercel 환경변수에 BIXOLON_API_KEY(빅솔론 매장키)를 먼저 넣어 주세요.");
+  const now = new Date();
+  const day = kstDay(now);
+  // 연달아 눌러도 빅솔론은 1분에 한 번만 불러요
+  const hit = closingTestCache.get(day);
+  const fresh = hit && now.getTime() - hit.at < 60_000 ? hit : { at: now.getTime(), msg: await closingMessage(day, now, {}, hasV21(s) && s.auto_stock === true) };
+  closingTestCache.clear();
+  closingTestCache.set(day, fresh);
+  const r = await deliverClosing(s, fresh.msg, userId);
+  return { via: r.via, text: fresh.msg.text, note: r.note };
+}
 
 /** 재고 자동 차감 상태 (매출 화면) */
 export async function autoStockStatus(): Promise<AutoStockStatus> {

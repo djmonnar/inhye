@@ -583,9 +583,31 @@ export interface AlertStatus {
   lastCheckAt: string | null;
   lastAlertAt: string | null;
   lastError: string | null;
+  /** 하루 마감 요약 (스키마 v22) — null이면 DB 업데이트 전 */
+  closing?: ClosingStatus | null;
   /** 체험 모드 / DB 업데이트 필요 등 */
   demo?: boolean;
   message?: string;
+}
+
+/** 하루 마감 요약 설정·상태 (스키마 v22) */
+export interface ClosingStatus {
+  on: boolean;
+  /** 보내는 한국 시각 (0~5시면 방금 끝난 어제 것) */
+  hour: number;
+  /** 마지막으로 보낸(시도한) 날 YYYY-MM-DD */
+  lastDay: string | null;
+  lastAt: string | null;
+  lastError: string | null;
+}
+
+/** ‘지금 보내 보기’ 결과 */
+export interface ClosingSent {
+  via: "kakao" | "push";
+  /** 보낸 글 */
+  text: string;
+  /** 카톡으로 못 보내서 폰 알림으로 보냈을 때의 까닭 */
+  note?: string;
 }
 
 export interface PosSyncResult {

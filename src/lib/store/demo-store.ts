@@ -3,6 +3,7 @@ import { setRemember, getRemember } from "../supabase";
 import type {
   AutoStockStatus,
   AlertStatus,
+  ClosingSent,
   BarcodeIssue,
   GoodsSyncResult,
   LabelDesign,
@@ -898,6 +899,10 @@ export function createDemoStore(): DataStore {
 
     async setSalesAlerts(): Promise<AlertStatus> {
       throw new StoreError("체험 모드에서는 매출 알림을 쓸 수 없어요.");
+    },
+
+    async sendClosingNow(): Promise<ClosingSent> {
+      throw new StoreError("체험 모드에서는 마감 요약을 보낼 수 없어요.");
     },
 
     async savePushSubscription() {

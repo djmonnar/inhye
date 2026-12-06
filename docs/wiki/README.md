@@ -12,7 +12,7 @@
 | [orders-kakao.md](orders-kakao.md) | 예약 주문 · 주문 비서(채팅) · 카카오톡 ‘나에게 보내기’ 알림 · 카카오 디벨로퍼스 설정 |
 | [suppliers-kakao-bot.md](suppliers-kakao-bot.md) | 거래처별 가격(같은 상품도 거래처마다 값이 달라요) · 카카오 챗봇(오픈빌더 스킬) 설정·권한·명령어 |
 | [logen.md](logen.md) | 로젠택배 API(궁중수라간 서버 고정 IP 경유) · 송장번호 · 처음 설정 |
-| [sales-alerts.md](sales-alerts.md) | 매출 알림 — 새 결제를 웹 푸시(아이폰 홈 화면 앱)·카톡으로, Supabase pg_cron 10분 확인 |
+| [sales-alerts.md](sales-alerts.md) | 매출 알림 — 새 결제를 웹 푸시(아이폰 홈 화면 앱)·카톡으로, Supabase pg_cron 10분 확인 · 취소·반품 · 재고 자동 차감 · 하루 마감 요약 |
 | [cctv.md](cctv.md) | 매장 CCTV — Tapo 카메라를 매장 노트북 중계 프로그램(PowerShell + ffmpeg)으로, 볼 때만 1초에 한 장, 관리자만 |
 | [performance.md](performance.md) | 로딩 줄이기 — 서버 위치(서울), 서버 왕복 없는 상세 화면, 기기에 저장해 두고 먼저 보여 주기, 잰 숫자와 지킬 것 |
 | [setup-deploy.md](setup-deploy.md) | Supabase · Vercel 설정, 환경변수, 계정/권한, 현재 설정 상태 |

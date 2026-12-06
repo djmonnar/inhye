@@ -8,6 +8,7 @@ import { loginEmail, setRemember, supabase } from "../supabase";
 import type {
   AutoStockStatus,
   AlertStatus,
+  ClosingSent,
   BarcodeIssue,
   LabelDesign,
   AiProductDraft,
@@ -710,6 +711,10 @@ export function createSupabaseStore(): DataStore {
 
     async setSalesAlerts(patch) {
       return api<AlertStatus>("/api/alerts", "POST", patch);
+    },
+
+    async sendClosingNow() {
+      return api<ClosingSent>("/api/alerts/closing", "POST", {});
     },
 
     async savePushSubscription(subscription, device) {

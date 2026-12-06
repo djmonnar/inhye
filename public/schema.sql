@@ -54,7 +54,7 @@ create trigger on_auth_user_created
 create or replace function public.app_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'version', 21,
+    'version', 22,
     'has_admin', exists (select 1 from public.profiles where role = 'admin')
   );
 $$;
@@ -893,6 +893,19 @@ alter table public.sales_alert_state add column if not exists sweep_day text;
 alter table public.sales_alert_state add column if not exists last_stock_at timestamptz;
 alter table public.sales_alert_state add column if not exists last_stock_error text;
 
+-- v22 (2026-12-06): 하루 마감 요약 — 고른 시각이 되면 같은 10분 확인이 그날 매출·많이 팔린 것·재고·다음 날 주문을 한 통으로
+--   closing_on    = 켜면 보내요 (매출 알림·자동 차감이 꺼져 있어도 확인은 돌아요 — 그 시각 전에는 빅솔론을 안 불러요)
+--   closing_hour  = 보낼 한국 시각 (0~5시면 방금 끝난 어제 것)
+--   closing_day   = 마지막으로 보낸(시도한) 날 — 하루에 한 번만
+--   closing_error = 못 보낸 까닭, 또는 카톡 대신 폰 알림으로 보낸 까닭
+alter table public.sales_alert_state add column if not exists closing_on boolean not null default false;
+alter table public.sales_alert_state add column if not exists closing_hour smallint not null default 22;
+alter table public.sales_alert_state add column if not exists closing_day text;
+alter table public.sales_alert_state add column if not exists closing_at timestamptz;
+alter table public.sales_alert_state add column if not exists closing_error text;
+alter table public.sales_alert_state drop constraint if exists sales_alert_state_closing_hour_check;
+alter table public.sales_alert_state add constraint sales_alert_state_closing_hour_check check (closing_hour between 0 and 23);
+
 alter table public.push_subscriptions enable row level security;
 alter table public.sales_alert_state enable row level security;
 revoke all on public.push_subscriptions, public.sales_alert_state from anon, authenticated;
@@ -917,7 +930,7 @@ begin
         timeout_milliseconds := 25000
       )
       from public.sales_alert_state s
-      where (s.enabled or s.auto_stock) and s.token is not null and s.app_url is not null
+      where (s.enabled or s.auto_stock or s.closing_on) and s.token is not null and s.app_url is not null
     $cmd$
   );
 exception when others then

@@ -46,7 +46,7 @@ export default function MorePage() {
     { href: "/costs", icon: Table2, label: "원가표 · 마진", desc: "세트 원가 ÷ 개수 = 1개당 원가, 판매가·마진율을 엑셀처럼" },
     { href: "/orders", icon: Flower2, label: "주문 · 주문 비서", desc: "꽃다발 예약 주문을 채팅으로 등록, 카톡 알림" },
     { href: "/sales", icon: BarChart3, label: "매출 · 빅솔론 연동", desc: "키오스크 판매를 받아 재고 자동 차감" },
-    { href: "/alerts", icon: BellRing, label: "매출 알림", desc: "결제가 생기면 폰으로 (아이폰은 홈 화면 앱)" },
+    { href: "/alerts", icon: BellRing, label: "매출 알림", desc: "결제가 생기면 폰으로 · 밤에 하루 마감 요약" },
     ...(user?.role === "admin"
       ? [{ href: "/cctv", icon: Cctv, label: "매장 CCTV", desc: "Tapo 카메라 화면을 앱에서 (매장 노트북이 보내 줘요)" }]
       : []),

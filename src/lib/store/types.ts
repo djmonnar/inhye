@@ -1,6 +1,7 @@
 import type {
   AutoStockStatus,
   AlertStatus,
+  ClosingSent,
   BarcodeIssue,
   BarcodeIssueInput,
   LabelDesign,
@@ -185,8 +186,10 @@ export interface DataStore {
   kakaoStatus(): Promise<KakaoStatus>;
   /** 매출 알림 상태 (v15) */
   alertStatus(): Promise<AlertStatus>;
-  /** 가게 매출 알림 켜기·끄기, 카톡으로도 (관리자) */
-  setSalesAlerts(patch: { enabled?: boolean; kakao?: boolean }): Promise<AlertStatus>;
+  /** 가게 매출 알림 켜기·끄기, 카톡으로도, 하루 마감 요약 켜기·시각 (관리자) */
+  setSalesAlerts(patch: { enabled?: boolean; kakao?: boolean; closing?: boolean; closingHour?: number }): Promise<AlertStatus>;
+  /** 하루 마감 요약 ‘지금 보내 보기’ — 오늘 지금까지로 (관리자, 스키마 v22) */
+  sendClosingNow(): Promise<ClosingSent>;
   /** 이 기기 웹 푸시 구독 저장 / 지우기 */
   savePushSubscription(subscription: PushSubscriptionJSON, device: string): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;

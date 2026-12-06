@@ -1,9 +1,11 @@
 "use client";
 
-import { BellRing, Share, SquarePlus } from "lucide-react";
+import { BellRing, MoonStar, Share, SquarePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth, useToast } from "@/components/providers";
 import { Loading, PageHeader, Toggle } from "@/components/ui";
+import { CLOSING_HOURS, closingHourLabel } from "@/lib/closing";
+import { dayLabel } from "@/lib/day";
 import { relTime } from "@/lib/format";
 import { currentSubscription, deviceName, isIOS, pushSupport, resetPush, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push";
 import { useAlertStatus, useRefresh } from "@/lib/queries";
@@ -21,6 +23,8 @@ export default function AlertsPage() {
   const [support, setSupport] = useState<PushSupport | null>(null);
   const [subscribed, setSubscribed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  /** ‘지금 보내 보기’로 보낸 마감 요약 글 */
+  const [sample, setSample] = useState<string | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 기기 기능은 화면이 뜬 뒤에만 알 수 있어요
@@ -91,12 +95,26 @@ export default function AlertsPage() {
     }
   }
 
-  async function setShop(patch: { enabled?: boolean; kakao?: boolean }) {
+  async function setShop(patch: { enabled?: boolean; kakao?: boolean; closing?: boolean; closingHour?: number }) {
     try {
       await store().setSalesAlerts(patch);
       await refresh("alerts");
     } catch (e) {
       toast(e instanceof Error ? e.message : "바꾸지 못했어요", "sad");
+    }
+  }
+
+  async function closingNow() {
+    setBusy(true);
+    try {
+      const r = await store().sendClosingNow();
+      setSample(r.text);
+      toast(r.via === "kakao" ? "카톡으로 보냈어요! 확인해 보세요" : (r.note ?? "이 폰 알림으로 보냈어요"), r.via === "kakao" ? "wow" : "wink");
+      await refresh("alerts");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "마감 요약을 보내지 못했어요", "sad");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -203,6 +221,65 @@ export default function AlertsPage() {
           </section>
         )}
 
+        {/* 하루 마감 요약 */}
+        {st?.ready && st.closing !== undefined && (
+          <section className="card space-y-2 p-4">
+            <p className="flex items-center gap-1.5 font-cute text-lg">
+              <MoonStar size={18} className="text-berry-500" /> 하루 마감 요약
+            </p>
+            {!st.closing ? (
+              <p className="rounded-2xl bg-butter-100 p-3 text-sm text-butter-700">
+                DB 업데이트가 필요해요. 설정 화면(/setup)에서 <b>‘앱에서 바로 실행’</b>을 한 번 눌러 주세요.
+              </p>
+            ) : isAdmin ? (
+              <>
+                <div className="divide-y-2 divide-dashed divide-line rounded-2xl bg-white">
+                  <Toggle
+                    checked={st.closing.on}
+                    onChange={(v) => void setShop({ closing: v })}
+                    label="마감 요약 받기"
+                    desc={st.kakaoConnected ? "하루 매출 · 많이 팔린 것 · 내일 주문을 카톡 한 통으로" : "하루 매출 · 많이 팔린 것 · 내일 주문을 폰 알림 한 번으로"}
+                  />
+                </div>
+                <label className="flex items-center justify-between gap-2 rounded-2xl bg-cream px-3 py-2 text-sm">
+                  <span className="font-semibold">보내는 시각</span>
+                  <select
+                    className="rounded-xl border-2 border-line bg-white px-2 py-1 font-semibold"
+                    value={st.closing.hour}
+                    onChange={(e) => void setShop({ closingHour: Number(e.target.value) })}
+                  >
+                    {(CLOSING_HOURS as readonly number[]).includes(st.closing.hour) ? null : <option value={st.closing.hour}>{closingHourLabel(st.closing.hour)}</option>}
+                    {CLOSING_HOURS.map((h) => (
+                      <option key={h} value={h}>
+                        {closingHourLabel(h)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="btn-soft w-full" disabled={busy || !st.bixolon} onClick={() => void closingNow()}>
+                  지금 보내 보기
+                </button>
+                {sample && <p className="whitespace-pre-line rounded-2xl bg-cream p-3 text-sm">{sample}</p>}
+              </>
+            ) : (
+              <p className="text-sm text-ink-soft">
+                {st.closing.on ? `매일 ${closingHourLabel(st.closing.hour).replace(/ \(.*\)$/, "")}에 사장님께 보내요` : "꺼져 있어요 — 관리자가 켤 수 있어요"}
+              </p>
+            )}
+            {st.closing && (
+              <ul className="space-y-1 text-xs text-ink-soft">
+                {st.closing.lastAt && st.closing.lastDay && (
+                  <li>
+                    마지막으로 보낸 요약: {dayLabel(st.closing.lastDay)} ({relTime(st.closing.lastAt)})
+                  </li>
+                )}
+                {st.closing.lastError && <li className="text-danger">{st.closing.lastError}</li>}
+                {isAdmin && !st.kakaoConnected && <li>주문 화면에서 카카오톡을 연결하면 카톡으로 와요.</li>}
+              </ul>
+            )}
+          </section>
+        )}
+
         <section className="card space-y-1.5 p-4 text-sm text-ink-soft">
           <p className="font-cute text-[15px] text-ink">알아 두기</p>
           <p>· 빅솔론은 10분보다 자주 물어보면 막아서, 결제 후 <b>10분 안쪽</b>에 알림이 와요.</p>
@@ -212,6 +289,9 @@ export default function AlertsPage() {
             · 매출 화면에서 <b>자동으로 재고 빼기</b>를 켜 두면, 팔려서 재고가 <b>임박·품절</b>로 넘어간 상품도 알려요. 누르면 발주 목록이 열려요.
           </p>
           <p>· 결제·취소 알림을 누르면 매출 영수증 화면이 열려요.</p>
+          <p>
+            · <b>하루 마감 요약</b>은 매출 알림을 꺼 둬도 받을 수 있어요. 품절·임박 줄은 <b>자동으로 재고 빼기</b>를 켰을 때만 나와요.
+          </p>
         </section>
       </div>
     </div>
