@@ -8,6 +8,7 @@ import { needsKioskSync } from "@/lib/format";
 import { usePosStatus, useRefresh } from "@/lib/queries";
 import { store } from "@/lib/store";
 import type { Product } from "@/lib/types";
+import { KioskUploadSheet } from "./KioskUpload";
 import { useAuth } from "./providers";
 
 /** 상품을 저장하면서 “이 상품을 빅솔론에 올려 줘”라고 남기는 표시 (이 탭에서만) */
@@ -43,7 +44,19 @@ export function KioskPush({ product }: { product: Product }) {
   const { data: pos } = usePosStatus();
   const refresh = useRefresh();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  // ‘미리 확인하고 올리기’ — 엑셀 화면으로 가지 않고 이 화면에서 창으로 (2026-12-08)
+  const [previewOpen, setPreviewOpen] = useState(false);
   const id = product.id;
+  const sheet = (
+    <KioskUploadSheet
+      open={previewOpen}
+      onClose={() => {
+        setPreviewOpen(false);
+        setPhase({ kind: "idle" });
+      }}
+      focus={{ id, name: product.name }}
+    />
+  );
 
   const push = useCallback(async () => {
     setPhase({ kind: "busy" });
@@ -74,81 +87,91 @@ export function KioskPush({ product }: { product: Product }) {
   }, [id, push]);
 
   const dirty = needsKioskSync(product);
-  if (phase.kind === "idle" && !dirty) return null;
+  // 창(미리 보기)은 늘 같은 자리에 — 창에서 올려 ‘반영 완료’가 돼도 창과 결과가 그대로 있게
+  const card = (() => {
+    if (phase.kind === "idle" && !dirty) return null;
 
-  if (phase.kind === "busy")
-    return (
-      <div className="flex items-center gap-2 rounded-2xl bg-soda-100 p-3 text-sm text-soda-700" role="status">
-        <RefreshCw size={16} className="shrink-0 animate-spin" />
-        <span>
-          <b>빅솔론에 올리는 중이에요</b> — 10초쯤 걸려요. 다른 화면으로 가도 돼요.
-        </span>
-      </div>
-    );
-
-  if (phase.kind === "done")
-    return (
-      <div className="rounded-2xl bg-matcha-100 p-3 text-sm text-matcha-700" role="status">
-        <p className="flex items-center gap-1.5 font-semibold">
-          <Check size={16} className="shrink-0" /> {phase.text}
-        </p>
-        <p className="mt-0.5 text-xs">키오스크에서 바로 팔 수 있어요.</p>
-        {phase.notes.map((n) => (
-          <p key={n} className="mt-1 text-xs">
-            · {n}
-          </p>
-        ))}
-      </div>
-    );
-
-  const canPush = user?.role === "admin" && (IS_DEMO || Boolean(pos?.goodsLogin));
-
-  if (phase.kind === "fail")
-    return (
-      <div className="rounded-2xl bg-danger/10 p-3 text-sm text-danger" role="alert">
-        <p className="font-semibold">빅솔론에는 아직 못 올렸어요 (앱에는 저장됐어요)</p>
-        <p className="mt-0.5 text-xs">{phase.why}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <button type="button" className="btn-soft btn-sm" onClick={() => void push()}>
-            <CloudUpload size={16} /> 다시 올리기
-          </button>
-          <Link href={`/excel?up=${id}`} className="text-xs font-semibold underline">
-            엑셀 화면에서 미리 확인하기
-          </Link>
+    if (phase.kind === "busy")
+      return (
+        <div className="flex items-center gap-2 rounded-2xl bg-soda-100 p-3 text-sm text-soda-700" role="status">
+          <RefreshCw size={16} className="shrink-0 animate-spin" />
+          <span>
+            <b>빅솔론에 올리는 중이에요</b> — 10초쯤 걸려요. 다른 화면으로 가도 돼요.
+          </span>
         </div>
+      );
+
+    if (phase.kind === "done")
+      return (
+        <div className="rounded-2xl bg-matcha-100 p-3 text-sm text-matcha-700" role="status">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <Check size={16} className="shrink-0" /> {phase.text}
+          </p>
+          <p className="mt-0.5 text-xs">키오스크에서 바로 팔 수 있어요.</p>
+          {phase.notes.map((n) => (
+            <p key={n} className="mt-1 text-xs">
+              · {n}
+            </p>
+          ))}
+        </div>
+      );
+
+    const canPush = user?.role === "admin" && (IS_DEMO || Boolean(pos?.goodsLogin));
+
+    if (phase.kind === "fail")
+      return (
+        <div className="rounded-2xl bg-danger/10 p-3 text-sm text-danger" role="alert">
+          <p className="font-semibold">빅솔론에는 아직 못 올렸어요 (앱에는 저장됐어요)</p>
+          <p className="mt-0.5 text-xs">{phase.why}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button type="button" className="btn-soft btn-sm" onClick={() => void push()}>
+              <CloudUpload size={16} /> 다시 올리기
+            </button>
+            <button type="button" className="text-xs font-semibold underline" onClick={() => setPreviewOpen(true)}>
+              미리 보고 올리기
+            </button>
+          </div>
+        </div>
+      );
+
+    // 아직 빅솔론에 안 올라간 상품
+    return (
+      <div className="rounded-2xl bg-soda-100 p-3 text-sm text-soda-700">
+        <p className="font-semibold">빅솔론에 아직 안 올라갔어요</p>
+        {canPush ? (
+          <>
+            <p className="mt-0.5 text-xs">올려야 키오스크에서 이 값으로 팔려요.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <button type="button" className="btn-primary btn-sm" onClick={() => void push()}>
+                <CloudUpload size={16} /> 빅솔론에 올리기
+              </button>
+              <button type="button" className="text-xs font-semibold underline" onClick={() => setPreviewOpen(true)}>
+                미리 보고 올리기
+              </button>
+            </div>
+            </>
+        ) : (
+          <p className="mt-0.5 text-xs">
+            {user?.role === "admin" ? (
+              <>
+                <Link href="/excel" className="font-semibold underline">
+                  엑셀 · 빅솔론
+                </Link>
+                에서 대량등록 엑셀로 올려 주세요.
+              </>
+            ) : (
+              "관리자가 올리면 키오스크에서 팔려요."
+            )}
+          </p>
+        )}
       </div>
     );
+  })();
 
-  // 아직 빅솔론에 안 올라간 상품
   return (
-    <div className="rounded-2xl bg-soda-100 p-3 text-sm text-soda-700">
-      <p className="font-semibold">빅솔론에 아직 안 올라갔어요</p>
-      {canPush ? (
-        <>
-          <p className="mt-0.5 text-xs">올려야 키오스크에서 이 값으로 팔려요.</p>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <button type="button" className="btn-primary btn-sm" onClick={() => void push()}>
-              <CloudUpload size={16} /> 빅솔론에 올리기
-            </button>
-            <Link href={`/excel?up=${id}`} className="text-xs font-semibold underline">
-              미리 확인하고 올리기
-            </Link>
-          </div>
-        </>
-      ) : (
-        <p className="mt-0.5 text-xs">
-          {user?.role === "admin" ? (
-            <>
-              <Link href="/excel" className="font-semibold underline">
-                엑셀 · 빅솔론
-              </Link>
-              에서 대량등록 엑셀로 올려 주세요.
-            </>
-          ) : (
-            "관리자가 올리면 키오스크에서 팔려요."
-          )}
-        </p>
-      )}
-    </div>
+    <>
+      {card}
+      {sheet}
+    </>
   );
 }

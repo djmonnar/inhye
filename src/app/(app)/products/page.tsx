@@ -1,9 +1,10 @@
 "use client";
 
-import { LayoutGrid, List, Plus, ScanBarcode, Search, Table2, X } from "lucide-react";
+import { ChevronRight, CloudUpload, LayoutGrid, List, Plus, ScanBarcode, Search, Table2, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { KioskUploadSheet, useKioskUploadReady } from "@/components/KioskUpload";
 import { SoldSpanBar, SoldText, useSold, useSoldSpan } from "@/components/Sold";
 import { EmptyState, Loading, NewBadge, PageHeader, ProductThumb, StockBadge } from "@/components/ui";
 import { productHref } from "@/lib/links";
@@ -42,6 +43,9 @@ function ProductsList() {
   // 상품마다 팔린 개수 (빅솔론 상품별 합계 — 오늘·7일·30일 중 고른 기간)
   const { sold, error: soldError, busy: soldBusy, reload: reloadSold } = useSold();
   const [span, setSpan] = useSoldSpan();
+  // 빅솔론에 바로 올리기 (관리자 — 엑셀 화면까지 안 가고 여기서 미리 보고 올려요)
+  const uploadReady = useKioskUploadReady();
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -70,6 +74,7 @@ function ProductsList() {
   const webCount = useMemo(() => (products ?? []).filter((p) => isWebBarcode(p.barcode)).length, [products]);
   const autoCount = useMemo(() => (products ?? []).filter((p) => p.tags.includes(AUTO_TAG)).length, [products]);
   const newCount = useMemo(() => (products ?? []).filter((p) => isNewProduct(p, now)).length, [products, now]);
+  const kioskCount = useMemo(() => (products ?? []).filter(needsKioskSync).length, [products]);
 
   const filtered = useMemo(() => {
     const needle = searchText(q);
@@ -237,6 +242,22 @@ function ProductsList() {
       >
         {sold ? `보이는 상품 합계 ${num(soldTotal.qty)}개 팔림 · ${won(soldTotal.amount)}${sold.sample ? " (체험 샘플)" : ""}` : ""}
       </SoldSpanBar>
+
+      {uploadReady && kioskCount > 0 && (
+        <button
+          type="button"
+          className="mt-2 flex w-full items-center gap-2.5 rounded-2xl border-2 border-soda-300 bg-soda-100 px-3 py-2.5 text-left text-sm text-soda-700 transition active:scale-[0.99]"
+          onClick={() => setUploadOpen(true)}
+        >
+          <CloudUpload size={20} className="shrink-0" />
+          <span className="min-w-0 flex-1">
+            <b>빅솔론에 아직 안 올린 상품 {kioskCount}개</b>
+            <span className="block text-xs">미리 보고 고른 것만 올려요 — 엑셀 화면 안 가도 돼요</span>
+          </span>
+          <ChevronRight size={18} className="shrink-0" />
+        </button>
+      )}
+      <KioskUploadSheet open={uploadOpen} onClose={() => setUploadOpen(false)} />
 
       {isLoading ? (
         <Loading />

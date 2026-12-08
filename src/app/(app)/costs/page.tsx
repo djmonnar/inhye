@@ -972,7 +972,7 @@ function AddProductForm({
         </div>
       </div>
       <p className="rounded-2xl bg-soda-100 px-3 py-2 text-xs leading-relaxed text-soda-700">
-        💡 여기서 추가한 상품은 ‘엑셀 · 빅솔론’의 <b>‘빅솔론에 바로 올리기’</b>로 한꺼번에 올리면 키오스크에서 팔려요. 바코드·사진은 상품을 열어서 넣어요.
+        💡 여기서 추가한 상품은 상품 목록 위 <b>‘빅솔론에 아직 안 올린 상품’</b>(또는 ‘엑셀 · 빅솔론’)에서 미리 보고 한꺼번에 올리면 키오스크에서 팔려요. 바코드·사진은 상품을 열어서 넣어요.
       </p>
       {error && (
         <p className="rounded-2xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">

@@ -47,6 +47,7 @@ const STATUS = [
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "폰(아이폰 포함)에서 보내면 노트북 인쇄 스테이션이 자동 인쇄" },
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "빅솔론 매출 API(매장키) → 팔린 만큼 재고 자동 차감 + 매출 통계" },
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "상품 등록에서 저장하면 빅솔론에도 바로 등록 (바코드 · 사진까지)" },
+  { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "상품 탭에서 ‘빅솔론에 아직 안 올린 상품’ → 미리 보고 고른 것만 빅솔론에 올리기" },
   { tone: "bg-matcha-100 text-matcha-700", mark: "지금 됨", text: "빅솔론 상품 · 상품 사진을 매일 아침 앱에 자동으로 맞추기" },
   { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "엑셀 화면에서 여러 상품 한꺼번에 올리기(미리 확인 → 올리기) · 키오스크 프린터 용지 알림" },
   { tone: "bg-butter-100 text-butter-700", mark: "첫 확인 중", text: "매일 밤 하루 마감 요약을 카톡 한 통 + 폰 알림으로 (더보기 → 매출 알림에서 켜기)" },
